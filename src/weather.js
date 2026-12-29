@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { audio } from "./audio.js";
 
 export function createWeatherOverlay(scene, canvasEl) {
   const ctx = canvasEl.getContext("2d");
@@ -49,6 +50,7 @@ export function createWeatherOverlay(scene, canvasEl) {
   }
 
   function triggerLightning() {
+    audio.play("thunder");
     flashAlpha = 1.0;
     activeBolt = buildBolt(canvasEl.width || 960, canvasEl.height || 720);
   }

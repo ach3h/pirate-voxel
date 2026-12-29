@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import { buildVoxelGeometry } from "./voxLoader.js";
+import { buildVoxelGeometry, loadVoxGeometry } from "./voxLoader.js";
 import { sampleWaveAtWorld } from "./waves.js";
 import { HARPOON_CFG } from "./balance.js";
+import { audio } from "./audio.js";
+import { createHarpoonEffects } from "./harpoonFx.js";
 
 function buildVoxelHarpoonHead() {
   const voxels = [];
@@ -29,7 +31,11 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     emissive: 0x2a3c48,
     emissiveIntensity: 0.35,
   });
-  const chainInst = new THREE.InstancedMesh(linkGeom, linkMat, N);
+  const MAX_VISUAL_LINKS = 256;
+  const chainInst = new THREE.InstancedMesh(linkGeom, linkMat, MAX_VISUAL_LINKS);
+  chainInst.count = N;
+  let artChainLoaded = false;
+  let artHeadLoaded = false;
   chainInst.frustumCulled = false;
   chainInst.renderOrder = 5;
   chainInst.visible = false;
@@ -39,6 +45,44 @@ export function createHarpoonSystem(scene, callbacks = {}) {
   headMesh.visible = false;
   headMesh.renderOrder = 5;
   scene.add(headMesh);
+
+  const voxReadyPromise = Promise.all([
+    loadVoxGeometry("./assets/vox/props/chain_link.vox", { voxelSize: 0.16, axisMode: "ship" })
+      .then((g) => {
+        chainInst.geometry.dispose();
+        chainInst.geometry = g;
+        chainInst.material = new THREE.MeshLambertMaterial({
+          vertexColors: true, emissive: 0x8495a3, emissiveIntensity: 0.65, side: THREE.DoubleSide,
+        });
+        linkMat.dispose();
+        artChainLoaded = true;
+        return true;
+      }).catch((err) => {
+        console.warn("[harpoon] chain fallback:", err.message);
+        return false;
+      }),
+    loadVoxGeometry("./assets/vox/props/harpoon_head.vox", { voxelSize: 0.16, axisMode: "ship" })
+      .then((g) => {
+        headMesh.geometry.dispose();
+        headMesh.material.dispose();
+        headMesh.geometry = g;
+        headMesh.material = new THREE.MeshLambertMaterial({
+          vertexColors: true, emissive: 0x606b73, emissiveIntensity: 0.55, side: THREE.DoubleSide,
+        });
+        artHeadLoaded = true;
+        return true;
+      }).catch((err) => {
+        console.warn("[harpoon] head fallback:", err.message);
+        return false;
+      }),
+  ]);
+  const headPosition = new THREE.Vector3();
+  function newHeadOffset(pos, dir, len) {
+    return headPosition.set(pos.x - dir.x * len, pos.y - dir.y * len, pos.z - dir.z * len);
+  }
+  const chainDir = new THREE.Vector3();
+  const chainForward = new THREE.Vector3(0, 0, -1);
+  const chainLengths = new Float32Array(N + 1);
 
   // Verlet nodes: N+1 points
   const nodes = [];
@@ -66,6 +110,10 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     localOffZ: 0,
   };
 
+  const effects = createHarpoonEffects(scene);
+  let dragFxTimer = 0;
+  let currentWeather = null;
+  let currentTime = 0;
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
 
@@ -73,10 +121,14 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     const sinH = Math.sin(ship.heading);
     const cosH = Math.cos(ship.heading);
     // Bow harpoon launcher
+    const art = ship.hullMesh?.geometry.userData.art;
+    const bow = art?.hull_bounds_vox
+      ? (art.hull_bounds_vox.max_exclusive[0] - art.origin_vox[0]) * art.voxelSize
+      : 4.2;
     return {
-      x: ship.x - sinH * 4.2,
+      x: ship.x - sinH * bow,
       y: ship.group.position.y + 1.35,
-      z: ship.z - cosH * 4.2,
+      z: ship.z - cosH * bow,
     };
   }
 
@@ -140,6 +192,7 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     initChainNodes(anchor, { x: anchor.x + dirX * 1.5, y: anchor.y, z: anchor.z + dirZ * 1.5 });
     chainInst.visible = true;
     headMesh.visible = true;
+    audio.play("launch");
     return true;
   }
 
@@ -150,6 +203,8 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     if (state.status === "ready" || state.status === "cooldown") return false;
     state.status = "cooldown";
     state.cooldown = isMiss ? HARPOON_CFG.cdMiss : HARPOON_CFG.cdHit;
+    audio.play("release");
+    dragFxTimer = 0;
     state.tension = 0;
     state.reeling = false;
     state.targetRef = null;
@@ -160,6 +215,9 @@ export function createHarpoonSystem(scene, callbacks = {}) {
   }
 
   function update(dt, t, playerShip, enemies, obstacles, weather, reelingInput) {
+    effects.update(dt);
+    currentWeather = weather;
+    currentTime = t;
     if (state.status === "cooldown") {
       state.cooldown = Math.max(0, state.cooldown - dt);
       if (state.cooldown <= 0) state.status = "ready";
@@ -196,6 +254,9 @@ export function createHarpoonSystem(scene, callbacks = {}) {
           state.localOffZ = rx * sn + rz * cs;
           const distNow = Math.hypot(e.x - anchor.x, e.z - anchor.z);
           state.ropeLen = Math.max(HARPOON_CFG.minLen, Math.min(HARPOON_CFG.maxLen, distNow + 2.5));
+          effects.spawn("hit", state.hx, state.hy + 0.3, state.hz);
+          audio.play("hook");
+          callbacks.onFeedback?.(0.18);
           if (callbacks.onHook) callbacks.onHook(e.name, state.hx, state.hy + 1.5, state.hz);
           break;
         }
@@ -213,6 +274,8 @@ export function createHarpoonSystem(scene, callbacks = {}) {
             state.localOffZ = state.hz - obs.z;
             const distNow = Math.hypot(state.hx - anchor.x, state.hz - anchor.z);
             state.ropeLen = Math.max(HARPOON_CFG.minLen, Math.min(HARPOON_CFG.maxLen, distNow + 2.0));
+            effects.spawn("hit", state.hx, state.hy + 0.3, state.hz);
+            audio.play("hook");
             if (callbacks.onHook) callbacks.onHook(obs.name, state.hx, state.hy + 1.5, state.hz);
             break;
           }
@@ -326,37 +389,111 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       if (n.y < w.y + 0.25) n.y = w.y + 0.25;
     }
 
-    // 4) Update InstancedMesh chain links & harpoon spearhead
-    const linkHex = state.tension > 0.55 ? 0xdbe8f0 : (state.tension > 0.15 ? 0x8ea4b5 : 0x566978);
-    tmpColor.setHex(linkHex, THREE.NoColorSpace);
+    if (artChainLoaded) {
+      chainLengths[0] = 0;
+      for (let i = 0; i < N; i++) {
+        const a = nodes[i], b = nodes[i + 1];
+        chainLengths[i + 1] = chainLengths[i] + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      }
+      const headLength = artHeadLoaded ? -headMesh.geometry.boundingBox.min.z : 0;
+      const total = Math.max(0, chainLengths[N] - headLength);
+      const art = chainInst.geometry.userData.art;
+      const voxel = art?.voxelSize || 0.16;
+      const enlarge = 1.15;
+      const nominal = (art?.recommended_spacing_vox || 3) * voxel * enlarge;
+      const count = Math.max(1, Math.min(MAX_VISUAL_LINKS, Math.ceil(total / nominal)));
+      const spacing = total / count;
+      tmpColor.setRGB(
+        state.tension > 0.55 ? 1.25 : 1.0,
+        state.tension > 0.55 ? 1.3 : 1.0,
+        state.tension > 0.55 ? 1.35 : 1.0
+      );
+      let seg = 0;
+      for (let i = 0; i < count; i++) {
+        const distance = (i + 0.5) * spacing;
+        while (seg < N - 1 && chainLengths[seg + 1] < distance) seg++;
+        const a = nodes[seg], b = nodes[seg + 1];
+        const len = chainLengths[seg + 1] - chainLengths[seg];
+        const f = len > 1e-6 ? (distance - chainLengths[seg]) / len : 0;
+        dummy.position.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+        chainDir.set(b.x - a.x, b.y - a.y, b.z - a.z);
+        if (chainDir.lengthSq() < 1e-10) chainDir.copy(chainForward);
+        else chainDir.normalize();
+        dummy.quaternion.setFromUnitVectors(chainForward, chainDir);
+        if (i % 2) dummy.rotateZ(Math.PI * 0.5);
+        dummy.scale.set(enlarge, enlarge, total > 0 ? spacing / (3 * voxel) : enlarge);
+        dummy.updateMatrix();
+        chainInst.setMatrixAt(i, dummy.matrix);
+        chainInst.setColorAt(i, tmpColor);
+      }
+      chainInst.count = count;
+    } else {
+      // 4) Update InstancedMesh chain links & harpoon spearhead
+      const linkHex = state.tension > 0.55 ? 0xdbe8f0 : (state.tension > 0.15 ? 0x8ea4b5 : 0x566978);
+      tmpColor.setHex(linkHex, THREE.NoColorSpace);
 
-    for (let i = 0; i < N; i++) {
-      const a = nodes[i];
-      const b = nodes[i + 1];
-      const mx = (a.x + b.x) * 0.5;
-      const my = (a.y + b.y) * 0.5;
-      const mz = (a.z + b.z) * 0.5;
-      const segD = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      for (let i = 0; !artChainLoaded && i < N; i++) {
+        const a = nodes[i];
+        const b = nodes[i + 1];
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const mz = (a.z + b.z) * 0.5;
+        const segD = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 
-      dummy.position.set(mx, my, mz);
-      dummy.lookAt(b.x, b.y, b.z);
-      // Alternate link roll by 90 deg for real chain look
-      dummy.rotateZ((i % 2) * (Math.PI * 0.5));
-      dummy.scale.set(1.0, 1.0, Math.max(0.4, segD / 0.65));
-      dummy.updateMatrix();
-      chainInst.setMatrixAt(i, dummy.matrix);
-      chainInst.setColorAt(i, tmpColor);
+        dummy.position.set(mx, my, mz);
+        dummy.lookAt(b.x, b.y, b.z);
+        // Alternate link roll by 90 deg for real chain look
+        dummy.rotateZ((i % 2) * (Math.PI * 0.5));
+        dummy.scale.set(1.0, 1.0, Math.max(0.4, segD / 0.65));
+        dummy.updateMatrix();
+        chainInst.setMatrixAt(i, dummy.matrix);
+        chainInst.setColorAt(i, tmpColor);
+      }
+      chainInst.instanceMatrix.needsUpdate = true;
+      if (chainInst.instanceColor) chainInst.instanceColor.needsUpdate = true;
+
     }
-    chainInst.instanceMatrix.needsUpdate = true;
-    if (chainInst.instanceColor) chainInst.instanceColor.needsUpdate = true;
-
     headMesh.position.set(hookPos.x, hookPos.y, hookPos.z);
     headMesh.rotation.set(0, state.heading, 0);
+    if (artHeadLoaded) {
+      const a = nodes[N - 1], b = nodes[N];
+      chainDir.set(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (chainDir.lengthSq() > 1e-8) {
+        chainDir.normalize();
+        // Place the tip at the collision point, keeping the chain attached to the tail.
+        const headLength = -headMesh.geometry.boundingBox.min.z;
+        headMesh.position.copy(newHeadOffset(hookPos, chainDir, headLength));
+        headMesh.quaternion.setFromUnitVectors(chainForward, chainDir);
+      }
+    }
+
+    if (state.status === "hooked" && (state.tension > 0.05 || state.reeling)) {
+      if (state.reeling) audio.play("reel");
+      dragFxTimer -= dt;
+      if (dragFxTimer <= 0) {
+        dragFxTimer = 0.16;
+        const target = state.targetType === "ship" ? state.targetRef : playerShip;
+        const side = (effects.stats.drag % 2 === 0 ? 1 : -1) * 1.3;
+        const dx = hookPos.x - anchor.x, dz = hookPos.z - anchor.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const x = target.x - dz / d * side;
+        const z = target.z + dx / d * side;
+        const w = sampleWaveAtWorld(x, z, currentTime, 2, currentWeather.ampScale, currentWeather.speedScale);
+        effects.spawn("drag", x, w.y + 1.0, z);
+      }
+    } else {
+      dragFxTimer = 0;
+    }
   }
 
   return {
     state,
     nodes,
+    effects,
+    voxReadyPromise,
+    chainInst,
+    headMesh,
+    get artLoaded() { return { chain: artChainLoaded, head: artHeadLoaded }; },
     fire,
     release,
     update,
@@ -372,6 +509,8 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       state.targetType = null;
       chainInst.visible = false;
       headMesh.visible = false;
+      effects.clear();
+      dragFxTimer = 0;
     },
   };
 }

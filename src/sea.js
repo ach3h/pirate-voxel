@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createWaterUniforms, WATER_UNIFORM_GLSL } from "./waterArt.js";
 import { buildWaveGLSL, GLSL_SEABED_DEPTH, WIND_DIR, evalGerstnerDisplaced, sampleWaveAtWorld } from "./waves.js";
 
 export function createSea(scene) {
@@ -10,6 +11,7 @@ export function createSea(scene) {
   geom.rotateX(-Math.PI / 2);
 
   const uniforms = {
+    ...createWaterUniforms(),
     uTime: { value: 0 },
     uAmpScale: { value: 1.0 },
     uSpeedScale: { value: 1.0 },
@@ -62,6 +64,7 @@ export function createSea(scene) {
       uniform vec3 uLightDir;
       uniform vec3 uSunColor;
       uniform float uBoundaryDark;
+      ${WATER_UNIFORM_GLSL}
 
       varying vec3 vWorldPos;
       varying vec3 vNormal;
@@ -135,6 +138,11 @@ export function createSea(scene) {
         vec3 waterCol = mix(colShallowHi, colShallow, smoothstep(1.2, 2.6, waterDepth));
         waterCol = mix(waterCol, colMid, d1);
         waterCol = mix(waterCol, colDeep, d2);
+        float depth01 = clamp((waterDepth - 1.25) / (9.0 - 1.25), 0.0, 1.0);
+        if (uWaterLutEnabled > 0.5) {
+          waterCol = texture2D(uWaterLut, vec2((depth01 * 255.0 + 0.5) / 256.0, 0.5)).rgb;
+          colTrough = texture2D(uWaterLut, vec2(255.5 / 256.0, 0.5)).rgb * 0.72;
+        }
 
         float patchNoise = fbm(vWorldPos.xz * 0.065 + vec2(uTime * 0.04, -uTime * 0.03));
         waterCol = mix(waterCol * 0.90, waterCol * 1.10, patchNoise);
@@ -147,12 +155,25 @@ export function createSea(scene) {
         waterCol = mix(waterCol, colTrough, troughBand * 0.78);
 
         float sss = smoothstep(-1.1, -0.15, phase) * smoothstep(0.12, -0.05, phase);
-        waterCol = mix(waterCol, vec3(0.26, 0.84, 0.83), sss * 0.30);
+        vec3 sssCol = uWaterLutEnabled > 0.5 ? texture2D(uWaterLut, vec2(0.2, 0.5)).rgb : vec3(0.26, 0.84, 0.83);
+        waterCol = mix(waterCol, sssCol, sss * 0.30);
 
-        waterCol *= (0.82 + 0.25 * ndl);
+        if (uWaterLutEnabled > 0.5) waterCol *= (0.93 + 0.10 * ndl);
+        else waterCol *= (0.82 + 0.25 * ndl);
+
+        vec2 seaC1 = vWorldPos.xz * 0.045 + vec2(uTime * 0.008, uTime * 0.005);
+        vec2 seaC2 = vWorldPos.xz * 0.061 - vec2(uTime * 0.007, -uTime * 0.009);
+        if (uCausticsEnabled > 0.5) {
+          float a = texture2D(uCaustics, seaC1).r;
+          float b = texture2D(uCaustics, seaC2).r;
+          float surfaceCaustic = pow(clamp(a * b, 0.0, 1.0), 2.0);
+          float shallow = 1.0 - smoothstep(1.7, 2.7, waterDepth);
+          waterCol += uCausticTint * surfaceCaustic * 0.16 * mix(0.35, 1.0, shallow) * (1.0 - depth01);
+        }
 
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
-        waterCol = mix(waterCol, vec3(0.45, 0.83, 0.93), fresnel * 0.18);
+        vec3 fresnelCol = uWaterLutEnabled > 0.5 ? uFoamEdge : vec3(0.45, 0.83, 0.93);
+        waterCol = mix(waterCol, fresnelCol, fresnel * 0.18);
 
         // --- R3 Mega-wave foam: jagged leading edge, +/-40% width variation along ridge,
         //     internal tumbling dark streaks, and trailing streaky breakup (Ref 08 left) ---
@@ -204,6 +225,12 @@ export function createSea(scene) {
         vec3 colFoamDark   = vec3(0.46, 0.79, 0.88); // tumbling dark cyan-blue pocket inside foam
         vec3 colFoamTrail  = vec3(0.60, 0.90, 0.94);
 
+        if (uWaterLutEnabled > 0.5) {
+          colFoamBright = uFoam;
+          colFoamMid = mix(uFoam, uFoamMid, 0.55);
+          colFoamDark = uFoamEdge;
+          colFoamTrail = uFoamMid;
+        }
         vec3 foamCol = mix(colFoamTrail, colFoamMid, corePixel);
         foamCol = mix(foamCol, colFoamDark, darkMottle * 0.72);
         foamCol = mix(foamCol, colFoamBright, leadHighlight * corePixel);
@@ -215,10 +242,10 @@ export function createSea(scene) {
         float spec = pow(max(dot(N, H), 0.0), 120.0);
         float glintNoise = hash21(floor(vWorldPos.xz * 1.1) + floor(uTime * 1.4));
         float sparkle = step(0.995, glintNoise) * smoothstep(0.08, 0.42, spec + 0.15);
-        finalCol += uSunColor * (spec * 0.16 + sparkle * 0.62);
+        finalCol += uSunColor * (spec * 0.16 + sparkle * 0.62) * (uWaterLutEnabled > 0.5 ? 1.0 - uAmbientDark * 1.4 : 1.0);
 
         // Weather darkening (rain/storm)
-        finalCol *= (1.0 - uAmbientDark * 0.55);
+        if (uWaterLutEnabled < 0.5) finalCol *= (1.0 - uAmbientDark * 0.55);
 
         // Soft boundary fog/darkening
         if (uBoundaryDark > 0.001) {
