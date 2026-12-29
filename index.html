@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pirate Voxel 3D — R3 侧舷炮击与浪墙挡弹</title>
+  <title>Pirate Voxel 3D — R4 海战波次、锁链鱼叉与雷暴夜战</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a5fb4'/><path d='M2 10 Q8 4 14 10' stroke='%23e6fcff' stroke-width='2' fill='none'/></svg>" />
   <script type="importmap">
     {
@@ -15,155 +15,143 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
+      width: 100%; height: 100%; overflow: hidden;
       background: #14539c;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #e6fcff;
     }
     #game-canvas {
-      display: block;
-      width: 100vw;
-      height: 100vh;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
+      display: block; width: 100vw; height: 100vh;
+      image-rendering: pixelated; image-rendering: crisp-edges;
     }
-    #hp-layer {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9;
+    #weather-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 6;
+    }
+    #hp-layer, #float-layer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
     }
     .tgt-hp {
-      position: absolute;
-      transform: translate(-50%, -100%);
-      text-align: center;
-      font-size: 11px;
-      text-shadow: 0 1px 3px rgba(0,0,0,0.85);
+      position: absolute; transform: translate(-50%, -100%);
+      text-align: center; font-size: 11px; text-shadow: 0 1px 3px rgba(0,0,0,0.9);
     }
-    .tgt-name {
-      color: #fff3d6;
-      font-weight: 600;
-      margin-bottom: 2px;
-      white-space: nowrap;
-    }
+    .tgt-name { color: #fff3d6; font-weight: 600; margin-bottom: 2px; white-space: nowrap; }
     .tgt-bar {
-      width: 68px;
-      height: 6px;
-      background: rgba(10, 20, 34, 0.85);
-      border: 1px solid rgba(255, 226, 150, 0.65);
-      border-radius: 3px;
-      overflow: hidden;
-      margin: 0 auto;
+      width: 68px; height: 6px; background: rgba(10,20,34,0.85);
+      border: 1px solid rgba(255,226,150,0.65); border-radius: 3px; overflow: hidden; margin: 0 auto;
     }
-    .tgt-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #e0483c, #ff7a52);
-      transition: width 0.08s linear;
+    .tgt-fill { height: 100%; background: linear-gradient(90deg, #e0483c, #ff7a52); }
+
+    .float-msg {
+      position: absolute; transform: translate(-50%, -50%);
+      font-size: 13px; font-weight: 700; white-space: nowrap;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,20,40,0.9);
+    }
+    .float-large {
+      font-size: 18px; letter-spacing: 1px;
+      padding: 2px 8px; border-radius: 4px;
+      background: rgba(6, 30, 58, 0.72);
+      border: 1px solid rgba(174, 248, 255, 0.75);
+      box-shadow: 0 0 12px rgba(120, 230, 255, 0.55);
     }
 
+    #top-hud {
+      position: fixed; top: 12px; left: 14px; z-index: 12;
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(6, 28, 54, 0.84);
+      border: 1px solid rgba(143, 230, 234, 0.40);
+      border-radius: 8px; padding: 8px 12px; font-size: 12px; user-select: none;
+    }
+    .player-hp-bar {
+      width: 140px; height: 12px; background: rgba(12, 22, 36, 0.9);
+      border: 1px solid #ffd28a; border-radius: 4px; overflow: hidden;
+    }
+    #player-hp-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #d9382e, #ff6b4a);
+      transition: width 0.1s linear;
+    }
+    #wave-info { color: #ffe296; font-weight: 600; }
+
     #boundary-warning {
-      position: fixed;
-      top: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(168, 36, 28, 0.90);
-      border: 2px solid #ffd28a;
-      color: #fff6e0;
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: 2px;
-      padding: 8px 22px;
-      border-radius: 6px;
-      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
-      z-index: 20;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.18s ease;
+      position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+      background: rgba(168, 36, 28, 0.90); border: 2px solid #ffd28a; color: #fff6e0;
+      font-size: 15px; font-weight: 700; letter-spacing: 2px;
+      padding: 6px 20px; border-radius: 6px; z-index: 20;
+      opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
     }
     #boundary-warning.visible { opacity: 1; }
 
     #play-hud {
-      position: fixed;
-      left: 14px;
-      bottom: 14px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
+      position: fixed; left: 14px; bottom: 14px; z-index: 12;
+      display: flex; align-items: center; gap: 12px;
       background: rgba(6, 28, 54, 0.84);
       border: 1px solid rgba(143, 230, 234, 0.40);
-      border-radius: 8px;
-      padding: 10px 14px;
-      font-size: 12px;
-      z-index: 12;
-      user-select: none;
+      border-radius: 8px; padding: 10px 14px; font-size: 12px; user-select: none;
     }
-    #play-hud.hidden { display: none; }
     .compass {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      border: 2px solid #8fe6ea;
-      background: rgba(10, 48, 86, 0.8);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 2px solid #8fe6ea; background: rgba(10, 48, 86, 0.8);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     #wind-arrow { font-size: 20px; color: #ffe296; line-height: 1; }
-    .hud-stats {
-      display: grid;
-      grid-template-columns: auto auto auto auto;
-      gap: 3px 12px;
-    }
+    .hud-stats { display: grid; grid-template-columns: auto auto auto auto; gap: 3px 12px; }
     .hud-label { color: rgba(230, 252, 255, 0.65); }
     .hud-val { color: #ffffff; font-weight: 600; }
 
     #r1-hud {
-      position: fixed;
-      top: 12px;
-      right: 12px;
-      width: 262px;
+      position: fixed; top: 12px; right: 12px; width: 262px;
       background: rgba(6, 28, 54, 0.82);
       border: 1px solid rgba(143, 230, 234, 0.35);
-      border-radius: 6px;
-      padding: 10px 12px;
-      font-size: 12px;
-      line-height: 1.45;
-      backdrop-filter: blur(4px);
-      z-index: 10;
-      user-select: none;
+      border-radius: 6px; padding: 10px 12px; font-size: 12px; line-height: 1.45;
+      backdrop-filter: blur(4px); z-index: 14; user-select: none;
     }
     #r1-hud.hidden { display: none; }
     #r1-hud h1 { font-size: 13px; font-weight: 600; color: #8fe6ea; margin-bottom: 6px; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
     .btn-group { display: flex; gap: 4px; flex-wrap: wrap; }
     button {
-      background: rgba(26, 143, 176, 0.35);
-      color: #e6fcff;
-      border: 1px solid rgba(143, 230, 234, 0.4);
-      border-radius: 4px;
-      padding: 3px 7px;
-      font-size: 11px;
-      cursor: pointer;
+      background: rgba(26, 143, 176, 0.35); color: #e6fcff;
+      border: 1px solid rgba(143, 230, 234, 0.4); border-radius: 4px;
+      padding: 3px 7px; font-size: 11px; cursor: pointer;
     }
     button:hover { background: rgba(47, 192, 207, 0.5); }
     button.active { background: #3fd6d0; color: #042544; font-weight: 600; }
     input[type="range"] { width: 110px; accent-color: #3fd6d0; }
-    #verify-out {
-      margin-top: 6px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10px;
-      color: #a6e0bf;
-      word-break: break-all;
-    }
+    #verify-out { margin-top: 6px; font-family: ui-monospace, monospace; font-size: 10px; color: #a6e0bf; }
     .hint { margin-top: 6px; font-size: 10px; color: rgba(230, 252, 255, 0.72); }
+
+    #result-modal {
+      position: fixed; inset: 0; z-index: 30;
+      background: rgba(4, 14, 28, 0.72);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #result-modal.hidden { display: none; }
+    .modal-card {
+      background: rgba(8, 32, 62, 0.96);
+      border: 2px solid #ffd28a; border-radius: 10px;
+      padding: 24px 32px; text-align: center; min-width: 320px;
+    }
+    .modal-card h2 { font-size: 20px; color: #ffe296; margin-bottom: 10px; }
+    .modal-card p { font-size: 13px; color: #d6f5f8; margin-bottom: 18px; }
+    #btn-restart {
+      background: #3fd6d0; color: #042544; font-weight: 700;
+      padding: 8px 22px; font-size: 14px; border: none; border-radius: 6px;
+    }
   </style>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
+  <canvas id="weather-canvas"></canvas>
   <div id="hp-layer"></div>
+  <div id="float-layer"></div>
+
+  <div id="top-hud">
+    <div class="player-hp-bar"><div id="player-hp-fill"></div></div>
+    <span id="player-hp-text">HP 120/120</span>
+    <span id="wave-info">第 1/4 波 · 剩余敌舰 2</span>
+  </div>
+
   <div id="boundary-warning">⚠ 即将离开海域</div>
 
   <div id="play-hud">
@@ -174,18 +162,19 @@
       <span class="hud-label">航速</span><span class="hud-val" id="hud-speed">0 px/s</span>
       <span class="hud-label">E 右舷</span><span class="hud-val" id="hud-stbd">就绪</span>
       <span class="hud-label">风效</span><span class="hud-val" id="hud-wind">侧风 ×1.10</span>
+      <span class="hud-label">鱼叉</span><span class="hud-val" id="hud-harpoon">就绪</span>
       <span class="hud-label">天气</span><span class="hud-val" id="hud-weather">晴天</span>
-      <span class="hud-label">炮击</span><span class="hud-val" id="hud-combat-stats" style="grid-column: span 3;">射0 · 中0 · 浪挡0</span>
+      <span class="hud-label">战果</span><span class="hud-val" id="hud-combat-stats">射0 · 中0 · 吞弹0</span>
     </div>
   </div>
 
   <div id="r1-hud">
-    <h1>R3 · 3D 侧舷炮击与挡弹</h1>
+    <h1>R4 · 海战波次、鱼叉与雷暴</h1>
     <div class="row"><span>低分目标</span><span id="info-res">—</span></div>
     <div class="row">
       <span>模式</span>
       <div class="btn-group">
-        <button data-preset="play">3 操船</button>
+        <button data-preset="play">3 海战</button>
         <button data-preset="shallow">1 浅海</button>
         <button data-preset="megawave">2 巨浪</button>
       </div>
@@ -215,11 +204,17 @@
       <span>镜距 <b id="val-dist">54</b></span>
       <input id="ctrl-dist" type="range" min="35" max="80" step="1" value="54" />
     </div>
-    <div class="row">
-      <button id="btn-verify" style="width:100%">运行 JS / GPU 波函数一致性测试</button>
-    </div>
+    <div class="row"><button id="btn-verify" style="width:100%">运行 JS / GPU 一致性测试</button></div>
     <div id="verify-out"></div>
-    <div class="hint">W/S 升降帆 · A/D 操舵 · Q/E 左右舷齐射 · T 天气 · 1/2/3 模式 · H 调试</div>
+    <div class="hint">W/S 帆 · A/D 舵 · Q/E 齐射 · 左键/Space 鱼叉 · R 收 · F 放 · T 天气 · H 面板</div>
+  </div>
+
+  <div id="result-modal" class="hidden">
+    <div class="modal-card">
+      <h2 id="result-title">胜利！</h2>
+      <p id="result-desc"></p>
+      <button id="btn-restart">再来一局</button>
+    </div>
   </div>
 
   <script type="module" src="./src/main.js"></script>
