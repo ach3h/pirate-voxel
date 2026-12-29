@@ -2,7 +2,7 @@ import { nearestOnHull, obstacleCircles } from "./hullCollision.js";
 import * as THREE from "three";
 import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
-import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR, swellPulse } from "./waves.js";
+import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR, swellPulse, buildWaveGLSL } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -157,19 +157,113 @@ function createSeabedShadow(scene, halfLen = 4.5, halfBeam = 1.8) {
 /**
  * R4 Nighttime warm lantern water reflection glow (additive blending on sea surface).
  */
+let lanternWaveGLSL = null;
 function createLanternWaterGlow(scene, radius = 9.0) {
-  const uniforms = { uIntensity: { value: 0.0 }, uTime: { value: 0 } };
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
+  const uniforms = { uIntensity: { value: 0.0 }, uTime: { value: 0 }, uDown: { value: new THREE.Vector2(0, 1) }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 18.4 }, uAmpScale: { value: 1 }, uSpeedScale: { value: 1 } };
+  if (!lanternWaveGLSL) lanternWaveGLSL = buildWaveGLSL();
+  const additive = {
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
     side: THREE.DoubleSide,
+  };
+  const mat = new THREE.ShaderMaterial({
+    ...additive,
+    uniforms,
+    polygonOffset: true,
+    polygonOffsetFactor: -2.0,
+    polygonOffsetUnits: -4.0,
     vertexShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uAmpScale;
+      uniform float uSpeedScale;
       varying vec2 vUv;
+      varying vec3 vGlowWorld;
+      ${lanternWaveGLSL}
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
+        if (uIntensity >= 0.02) {
+          vec2 basePos = wp.xz;
+          WaveSample ws = evalGerstnerDisplaced(basePos, uTime, uAmpScale, uSpeedScale);
+          basePos = wp.xz - ws.disp.xz;
+          ws = evalGerstnerDisplaced(basePos, uTime, uAmpScale, uSpeedScale);
+          basePos = wp.xz - ws.disp.xz;
+          ws = evalGerstnerDisplaced(basePos, uTime, uAmpScale, uSpeedScale);
+          wp.y = ws.disp.y + 0.5;
+        }
+        vGlowWorld = wp;
+        // Move toward the camera along the view ray to reduce clipping without shifting the glow on screen.
+        wp += normalize(cameraPosition - wp) * 1.6;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uIntensity;
+      uniform float uTime;
+      uniform vec2 uDown;
+      uniform vec2 uCenter;
+      uniform float uRadius;
+      varying vec2 vUv;
+      varying vec3 vGlowWorld;
+      void main() {
+        if (uIntensity < 0.02) discard;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float d = length(p);
+        if (d > 1.0) discard;
+        float flicker = 0.92 + 0.08 * sin(uTime * 9.0 + p.x * 4.0) * cos(uTime * 6.5 - p.y * 4.0);
+        float edge = 1.0 - smoothstep(0.65, 1.0, d);
+        float halo = exp(-d * d * 7.0) * edge;
+
+        // Broken reflection extending down the screen from the lantern.
+        vec2 localGlow = (vGlowWorld.xz - uCenter) / uRadius;
+        float ry = dot(localGlow, uDown) + 0.05;
+        float sideCoord = dot(localGlow, vec2(uDown.y, -uDown.x));
+        float width = 0.085 + max(0.0, ry) * 0.13;
+        float wobble = sin(ry * 21.0 + uTime * 2.2) * 0.025;
+        float rx = (sideCoord - wobble) / width;
+        float band = exp(-rx * rx);
+        float ripple = 0.5 + 0.5 * sin(ry * 60.0 - uTime * 3.4 + sin(sideCoord * 18.0 + ry * 8.0) * 1.5);
+        float dash = smoothstep(0.45, 0.85, ripple);
+        float reflection = band * dash * smoothstep(-0.05, 0.08, ry) * (1.0 - smoothstep(0.35, 0.98, ry));
+        float sideBand = exp(-pow((sideCoord + 0.19 + wobble) / 0.045, 2.0));
+        float sideReflection = sideBand * dash * smoothstep(0.0, 0.1, ry) * (1.0 - smoothstep(0.25, 0.65, ry)) * 0.30;
+
+        vec3 col = vec3(1.0, 0.43, 0.10) * halo * 0.30
+                 + vec3(1.0, 0.60, 0.20) * (reflection + sideReflection) * 0.36;
+        col *= uIntensity * flicker;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const geom = new THREE.PlaneGeometry(radius * 4, radius * 4, 24, 24);
+  geom.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  uniforms.uRadius.value = radius * 2;
+  mesh.onBeforeRender = (renderer, sc, camera) => {
+    const e = camera.matrixWorld.elements;
+    // Camera up projected onto the water plane; its opposite points down the screen.
+    uniforms.uDown.value.set(-e[4], -e[6]).normalize();
+    uniforms.uCenter.value.set(mesh.position.x, mesh.position.z);
+  };
+  scene.add(mesh);
+
+  const haloMat = new THREE.ShaderMaterial({
+    ...additive,
+    uniforms,
+    vertexShader: `
+      varying vec2 vUv;
+      uniform float uTime;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mv.xy += position.xy;
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
@@ -177,26 +271,23 @@ function createLanternWaterGlow(scene, radius = 9.0) {
       uniform float uTime;
       varying vec2 vUv;
       void main() {
-        if (uIntensity < 0.02) discard;
         vec2 p = (vUv - 0.5) * 2.0;
         float d = length(p);
-        if (d > 1.0) discard;
-        float flicker = 0.92 + 0.08 * sin(uTime * 9.0 + p.x * 4.0) * cos(uTime * 6.5 - p.y * 4.0);
-        // Specular water shimmer streaks inside warm lantern halo
-        float shimmer = 0.80 + 0.25 * sin(p.y * 18.0 - uTime * 4.2 + sin(p.x * 8.0));
-        float falloff = pow(1.0 - d, 1.55) * uIntensity * flicker * shimmer;
-        // art-spec 4.4 warm lantern glow color +(150, 105, 30) / 255
-        vec3 col = vec3(0.68, 0.46, 0.14) * falloff;
-        gl_FragColor = vec4(col, falloff);
+        if (d >= 1.0 || uIntensity < 0.02) discard;
+        float glow = exp(-d * d * 5.0) * (1.0 - smoothstep(0.7, 1.0, d));
+        float core = exp(-d * d * 65.0);
+        float flicker = 0.94 + 0.06 * sin(uTime * 8.0);
+        vec3 col = (vec3(1.0, 0.46, 0.12) * glow * 0.24 + vec3(1.0, 0.72, 0.32) * core * 0.12);
+        gl_FragColor = vec4(col * uIntensity * flicker, 1.0);
       }
     `,
   });
-  const geom = new THREE.PlaneGeometry(radius * 2, radius * 2);
-  geom.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.renderOrder = 3;
-  scene.add(mesh);
-  return { mesh, uniforms };
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(radius * 1.25, radius * 1.25), haloMat);
+  halo.position.y = 2.2;
+  halo.frustumCulled = false;
+  halo.renderOrder = 6;
+  mesh.add(halo);
+  return { mesh, uniforms, halo };
 }
 
 /**
@@ -759,7 +850,7 @@ export function createVoxelShip(scene, options = {}) {
   const lanternGlow = createLanternWaterGlow(scene, 9.2 * foamScale);
 
   // Warm stern lantern point light (driven by weather lanternIntensity in rain/storm)
-  const lanternLight = new THREE.PointLight(0xffcf70, 0.0, 26);
+  const lanternLight = new THREE.PointLight(0xffa64d, 0.0, 52);
   lanternLight.position.set(0, 3.4 * foamScale, 3.8 * foamScale);
   group.add(lanternLight);
 
@@ -1375,11 +1466,13 @@ export function createVoxelShip(scene, options = {}) {
       seabedShadow.uniforms.uOpacity.value = shadowAlpha;
 
       // Nighttime lantern point light + additive warm glow on sea surface
-      lanternLight.intensity = this.sinking ? 0 : lanternInt * 3.8;
+      lanternLight.intensity = this.sinking ? 0 : lanternInt * 7.6;
       lanternGlow.mesh.visible = group.visible && !this.sinking && lanternInt > 0.05;
-      lanternGlow.mesh.position.set(this.x, avgY + 0.22, this.z);
-      lanternGlow.uniforms.uIntensity.value = lanternInt * 0.92;
+      lanternGlow.mesh.position.set(this.x, avgY + 0.65, this.z);
+      lanternGlow.uniforms.uIntensity.value = lanternInt * 1.84;
       lanternGlow.uniforms.uTime.value = t;
+      lanternGlow.uniforms.uAmpScale.value = weather?.ampScale ?? 1;
+      lanternGlow.uniforms.uSpeedScale.value = weather?.speedScale ?? 1;
 
       return { y: avgY, pitch, roll, slopeFwd, centerWave: center };
     },

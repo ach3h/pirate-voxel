@@ -3,8 +3,9 @@ import { audio } from "./audio.js";
 import { obstacleContains } from "./hullCollision.js";
 import { buildVoxelGeometry } from "./voxLoader.js";
 import { createInstancedParticles } from "./particles.js";
-import { sampleWaveAtWorld } from "./waves.js";
+import { sampleWaveAtWorld, WAVE_LIST, WIND_DIR } from "./waves.js";
 import { createWaterColumns } from "./waterColumns.js";
+import { alignToWaveSlope } from "./waveWall.js";
 import { CANNON_CFG } from "./balance.js";
 
 export function createCombatSystem(scene, callbacks = {}) {
@@ -286,13 +287,21 @@ export function createCombatSystem(scene, callbacks = {}) {
     balls.splice(idx, 1);
   }
 
-  function absorbBall(idx, w, weather, t) {
+  function absorbBall(idx, w, weather, t, waveBlocked = false) {
     const b = balls[idx];
     balls.splice(idx, 1);
     b.trailLine.visible = false;
     b.visualAge = 0;
     b.entered = b.y <= w.y + 0.05;
     b.entryAge = 0;
+    b.waveBlocked = waveBlocked;
+    if (waveBlocked) {
+      b.blockX = b.x;
+      b.blockY = b.y;
+      b.blockZ = b.z;
+      b.blockTime = t;
+      b.entered = false;
+    }
     if (b.entered) waterColumns.spawn(b.x, w.y, b.z, weather);
     absorbed.push(b);
   }
@@ -378,7 +387,7 @@ export function createCombatSystem(scene, callbacks = {}) {
                 callbacks.onWaveBlocked(b.x, w.y + 2.4, b.z);
               }
             }
-            absorbBall(i, w, weather, stepT);
+            absorbBall(i, w, weather, stepT, true);
             removed = true;
             break;
           }
@@ -425,7 +434,28 @@ export function createCombatSystem(scene, callbacks = {}) {
       const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
       const h = dt / steps;
       for (let k = 0; k < steps; k++) {
-        if (!b.entered) {
+        if (!b.entered && b.waveBlocked) {
+          // Carry the blocked shot onto the visible front slope without changing hit detection.
+          const duration = 0.14;
+          const elapsed = Math.min(duration, b.visualAge);
+          const u = elapsed / duration;
+          const ws = WAVE_LIST[0].speed + (Math.min(weather.speedScale, 1.45) - 1.0) / 0.45 * 2.0;
+          if (!b.slopeTarget) b.slopeTarget = alignToWaveSlope(b.blockX, b.blockZ, b.blockTime, weather);
+          const carry = ws * Math.max(0, t - b.blockTime);
+          const tx = b.slopeTarget.x + WIND_DIR.x * carry;
+          const tz = b.slopeTarget.z + WIND_DIR.z * carry;
+          const surf = sampleWaveAtWorld(tx, tz, t, 2, weather.ampScale, weather.speedScale);
+          // Use the total elapsed fraction for each substep; the final substep reaches u.
+          const subU = duration > 0 ? Math.min(1, Math.max(0, (b.visualAge - dt + (k + 1) * h) / duration)) : 1;
+          b.x = b.blockX + (tx - b.blockX) * subU;
+          b.z = b.blockZ + (tz - b.blockZ) * subU;
+          b.y = b.blockY + (surf.y - b.blockY) * subU;
+          if (u >= 1.0) {
+            b.entered = true;
+            b.waterY = surf.y;
+            waterColumns.spawn(b.x, surf.y, b.z, weather, true);
+          }
+        } else if (!b.entered) {
           const prevX = b.x, prevY = b.y, prevZ = b.z;
           b.x += b.vx * h;
           b.z += b.vz * h;

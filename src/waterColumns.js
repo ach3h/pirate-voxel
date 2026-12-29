@@ -1,6 +1,6 @@
 
 import * as THREE from "three";
-import { sampleWakeSurface, swellEnvelope } from "./waves.js";
+import { sampleWakeSurface, swellEnvelope, WIND_DIR, WAVE_LIST } from "./waves.js";
 
 // Dedicated instancing keeps one visible voxel column for every wave impact.
 export function createWaterColumns(scene) {
@@ -21,11 +21,11 @@ export function createWaterColumns(scene) {
   const columns = [];
   let time = 0, amp = 1, speed = 1, spawned = 0;
 
-  function spawn(x, y, z, weather) {
+  function spawn(x, y, z, weather, followWave = false) {
     if (columns.length >= MAX) columns.shift();
     const a = weather?.ampScale ?? 1;
     const waveHeight = Math.max(2.4, y, 3.0 * a * swellEnvelope(time));
-    columns.push({ x, y, z, age: 0, height: Math.max(1.0, waveHeight / 3.0) });
+    columns.push({ x, y, z, age: 0, waveBlocked: followWave, height: Math.max(1.0, waveHeight / 3.0) });
     spawned++;
   }
 
@@ -43,6 +43,11 @@ export function createWaterColumns(scene) {
     }
     for (const c of columns) {
       const p = c.age / 0.6;
+      if (c.waveBlocked) {
+        const waveSpeed = WAVE_LIST[0].speed + (Math.min(speed, 1.45) - 1.0) / 0.45 * 2.0;
+        c.x += WIND_DIR.x * waveSpeed * dt;
+        c.z += WIND_DIR.z * waveSpeed * dt;
+      }
       const surf = sampleWakeSurface(c.x, c.z, time, amp, speed);
       const base = surf.y + 0.08;
       const rise = p < 0.25 ? 0.35 + 0.65 * (p / 0.25) : 1.0 - Math.pow((p - 0.25) / 0.75, 1.6) * 0.85;

@@ -62,6 +62,7 @@ export function createSea(scene) {
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uAmpScale;
       uniform float uAmbientDark;
       uniform vec3 uLightDir;
       uniform vec3 uSunColor;
@@ -182,26 +183,66 @@ export function createSea(scene) {
         float phase = mod(vPrimaryTheta + 3.14159265, 6.2831853) - 3.14159265;
 
         // Distinct dark trough band directly ahead of wave wall
-        float troughBand = smoothstep(0.12, 0.42, phase) * smoothstep(1.65, 0.78, phase);
-        float ndl = clamp(dot(N, uLightDir), 0.0, 1.0);
-        waterCol = mix(waterCol, colTrough, troughBand * 0.20 * (1.0 - 0.65 * shoreInfluence));
-
         float swellU = 0.5 + 0.5 * cos(6.283185307 * (uTime - 8.0) / 20.0);
         float swellBig = swellU * swellU * swellU;
-        float leadingFace = smoothstep(-0.02, 0.18, phase) * (1.0 - smoothstep(1.05, 1.65, phase));
-        float backFace = smoothstep(-1.85, -0.65, phase) * (1.0 - smoothstep(-0.18, 0.02, phase));
-        float castShadow = smoothstep(0.75, 1.15, phase) * (1.0 - smoothstep(1.45, 2.15, phase));
-        float striped = 0.90 + 0.10 * sin(phase * 18.0 + patchNoise * 4.0);
-        waterCol *= 1.0 - leadingFace * mix(0.15, 0.32, swellBig) * (1.0 - 0.5 * shoreInfluence) * striped;
-        waterCol *= 1.0 - castShadow * mix(0.06, 0.20, swellBig);
-        waterCol = mix(waterCol, min(vec3(1.0), waterCol * 1.48 + vec3(0.025, 0.10, 0.14)), backFace * mix(0.35, 0.85, swellBig));
+        float wallHeightRatio = clamp((0.72 + 1.68 * swellBig) * uAmpScale / 3.72, 0.0, 1.0);
+        float wallWidth = 0.80 + 1.90 * wallHeightRatio;
+        float slopeWidth = wallWidth * 0.36;
+        float ndl = clamp(dot(N, uLightDir), 0.0, 1.0);
+        float nightWater = smoothstep(0.08, 0.35, uAmbientDark);
+        float leadingFace = smoothstep(0.02, 0.12, phase) * (1.0 - smoothstep(slopeWidth, slopeWidth + 0.12, phase));
+        float troughBand = leadingFace;
 
-        float sss = smoothstep(-1.1, -0.15, phase) * smoothstep(0.12, -0.05, phase);
-        vec3 sssCol = uWaterLutEnabled > 0.5 ? texture2D(uWaterLut, vec2(0.2, 0.5)).rgb : vec3(0.26, 0.84, 0.83);
-        waterCol = mix(waterCol, sssCol, sss * 0.30);
+        vec2 perpDir = vec2(-WIND_DIR.y, WIND_DIR.x);
+        float along = dot(vWorldPos.xz, WIND_DIR);
+        float perp  = dot(vWorldPos.xz, perpDir);
+        float nJagLow  = vnoise(vec2(perp * 0.22, along * 0.18 - uTime * 0.35));
+        float nJagHigh = vnoise(vec2(perp * 0.85, along * 0.45 - uTime * 0.6));
+        float frontJitter = (nJagLow - 0.5) * 0.14 + (nJagHigh - 0.5) * 0.07;
 
-        if (uWaterLutEnabled > 0.5) waterCol *= (0.93 + 0.10 * ndl);
-        else waterCol *= (0.82 + 0.25 * ndl);
+        float crestFront = 0.10 + frontJitter;
+        float wallFront = crestFront + slopeWidth * (0.94 + 0.12 * patchNoise);
+        float wallBack = crestFront - wallWidth + slopeWidth;
+        // Normalized position across the wall: 0 = back, 1 = bottom of the front slope.
+        float wu = (phase - wallBack) / max(0.1, wallFront - wallBack);
+        float wallMask = smoothstep(-0.06, 0.05, wu) * (1.0 - smoothstep(0.98, 1.04, wu));
+
+        vec3 bodyNight = vec3(0.035, 0.205, 0.245);
+        vec3 bodyDay = vec3(0.075, 0.43, 0.53);
+        vec3 bodyCol = mix(bodyDay, bodyNight, nightWater);
+        bodyCol *= 0.88 + 0.24 * patchNoise;
+        vec3 backCol = bodyCol + mix(vec3(0.025, 0.09, 0.09), vec3(0.015, 0.055, 0.055), nightWater);
+        bodyCol = mix(bodyCol, backCol, 1.0 - smoothstep(0.25, 0.64, wu));
+
+        float shoreKeep = 1.0 - shoreInfluence * 0.65;
+        waterCol = mix(waterCol, bodyCol, wallMask * mix(0.45, 0.92, smoothstep(0.05, 0.65, wallHeightRatio)) * shoreKeep);
+
+        // Front slope: shaded face, darker toward its base, with a bright edge below the crest foam.
+        float su = (phase - crestFront) / max(0.1, wallFront - crestFront);
+        float slopeMask = step(0.0, su) * (1.0 - step(1.0, su));
+        vec3 slopeCol = mix(
+          mix(vec3(0.055, 0.31, 0.43), vec3(0.035, 0.205, 0.265), nightWater),
+          mix(vec3(0.025, 0.19, 0.33), vec3(0.018, 0.085, 0.135), nightWater),
+          smoothstep(0.0, 1.0, su));
+        // Faint descending contours give the front face a visible slope.
+        float slopeCoord = su * 3.0 + (patchNoise - 0.5) * 0.28;
+        float slopeLine = 1.0 - smoothstep(0.025, 0.065, abs(fract(slopeCoord) - 0.5));
+        slopeCol += mix(vec3(0.015, 0.05, 0.055), vec3(0.010, 0.038, 0.047), nightWater)
+                  * slopeLine * (0.45 + 0.55 * nJagLow) * (1.0 - clamp(su, 0.0, 1.0) * 0.6);
+        waterCol = mix(waterCol, slopeCol, slopeMask * shoreKeep);
+
+        float shadowWidth = max(0.09, wallWidth * 0.075);
+        float baseShadow = step(wallFront, phase) * (1.0 - smoothstep(wallFront + shadowWidth * 0.55, wallFront + shadowWidth, phase + (dither - 0.5) * 0.025));
+        vec3 shadowCol = mix(vec3(0.015, 0.12, 0.25), vec3(0.008, 0.035, 0.075), nightWater);
+        waterCol = mix(waterCol, shadowCol, baseShadow * 0.94 * shoreKeep);
+
+        float rimWidth = max(0.035, wallWidth * 0.035);
+        float rim = step(crestFront, phase) * (1.0 - step(crestFront + rimWidth, phase));
+        vec3 rimCol = mix(vec3(0.38, 0.82, 0.82), vec3(0.22, 0.57, 0.62), nightWater);
+        waterCol = mix(waterCol, rimCol, rim * 0.9 * shoreKeep);
+
+        if (uWaterLutEnabled > 0.5) waterCol *= (0.96 + 0.06 * ndl);
+        else waterCol *= (0.86 + 0.18 * ndl);
 
         vec2 seaC1 = vWorldPos.xz * 0.045 + vec2(uTime * 0.008, uTime * 0.005);
         vec2 seaC2 = vWorldPos.xz * 0.061 - vec2(uTime * 0.007, -uTime * 0.009);
@@ -217,50 +258,42 @@ export function createSea(scene) {
         vec3 fresnelCol = uWaterLutEnabled > 0.5 ? uFoamEdge : vec3(0.45, 0.83, 0.93);
         waterCol = mix(waterCol, fresnelCol, fresnel * 0.18);
 
-        // --- R3 Mega-wave foam: jagged leading edge, +/-40% width variation along ridge,
-        //     internal tumbling dark streaks, and trailing streaky breakup (Ref 08 left) ---
-        vec2 perpDir = vec2(-WIND_DIR.y, WIND_DIR.x);
-        float along = dot(vWorldPos.xz, WIND_DIR);
-        float perp  = dot(vWorldPos.xz, perpDir);
+        // Solid foam only on the crest; the rest of the wall carries broken foam streaks.
+        float crestShare = 0.25;
+        float crestWidth = wallWidth * crestShare;
+        float crestBack = crestFront - crestWidth;
+        float crestPos = (crestFront - phase) / max(0.1, crestWidth);
+        float nSwirl = vnoise(vec2(perp * 0.30 + 1.7, phase * 3.0 - uTime * 0.45));
 
-        // Width variation along the wave ridge: +/-40% (multiplier in [0.60, 1.40])
-        float nWidth = fbm(vec2(perp * 0.065, uTime * 0.12));
-        float widthMod = 0.60 + nWidth * 0.80;
+        // Break the rear part of the crest into lacy foam, keeping its leading lip solid.
+        float crestArea = step(crestBack, phase) * (1.0 - step(crestFront, phase));
+        float lipShare = 0.22 + 0.14 * nJagLow;
+        float corePixel = crestArea * (1.0 - step(lipShare, crestPos));
 
-        // Jagged / toothy leading edge noise
-        float nJagLow  = fbm(vec2(perp * 0.22, along * 0.18 - uTime * 0.35));
-        float nJagHigh = vnoise(vec2(perp * 0.85, along * 0.45 - uTime * 0.6));
-        float frontJitter = (nJagLow - 0.5) * 0.22 + (nJagHigh - 0.5) * 0.13;
+        float streakNoise = vnoise(vec2(perp * 0.12 + phase * 1.3, phase * 1.6 - uTime * 0.18));
+        float streakNoise2 = vnoise(vec2(perp * 0.20 - 2.0, phase * 3.2));
+        float streakCoord = wu * 8.0 + streakNoise * 1.35 + perp * 0.018 + sin(perp * 0.11 + uTime * 0.3) * 0.22;
+        float streakDist = abs(fract(streakCoord) - 0.5);
+        float streak = 1.0 - smoothstep(0.045, 0.085, streakDist);
+        float streakMask = step(0.04, wu) * (1.0 - step(crestBack, phase));
+        float streakBreak = smoothstep(0.43, 0.54, streakNoise2);
+        float trailFoam = streak * streakMask * streakBreak * (0.72 - 0.30 * (1.0 - clamp(wu / 0.65, 0.0, 1.0)));
 
-        float frontLimit = 0.18 + frontJitter;
-        float frontCut = 1.0 - step(frontLimit, phase + (dither - 0.5) * 0.04);
+        // A few short diagonal streaks on the upper front slope.
+        float frontStreakCoord = su * 4.0 - perp * 0.045 + streakNoise * 0.9;
+        float frontStreak = (1.0 - smoothstep(0.035, 0.07, abs(fract(frontStreakCoord) - 0.5)))
+          * slopeMask * smoothstep(0.08, 0.16, su) * (1.0 - smoothstep(0.35, 0.75, su))
+          * smoothstep(0.55, 0.68, streakNoise2) * 0.48;
 
-        // Back boundary of core foam varies +/-40% via widthMod
-        float backLimit = -0.28 * widthMod + (nJagLow - 0.5) * 0.12;
-        float coreBand = smoothstep(backLimit - 0.08, backLimit + 0.12, phase) * frontCut;
-        float corePixel = step(0.44 + (dither - 0.5) * 0.30, coreBand + (nJagLow - 0.46) * 0.32);
-
-        // Internal tumbling dark veins inside the white foam (breaks up flat white)
-        float nSwirl = fbm(vec2(along * 0.42 - uTime * 0.65, perp * 0.36 + sin(along * 0.3) * 0.5));
-        float darkMottle = step(0.56 + (dither - 0.5) * 0.22, nSwirl) * corePixel * (1.0 - smoothstep(frontLimit - 0.09, frontLimit, phase));
-
-        // Bright hard leading-edge crest lip
-        float leadHighlight = smoothstep(frontLimit - 0.11, frontLimit - 0.02, phase) * frontCut;
-
-        // Trailing back-slope streaky foam ribbons
-        float nStreak = fbm(vec2(along * 0.14 - uTime * 0.35, perp * 0.78));
-        float trailStart = backLimit - 0.58 * widthMod;
-        float trailZone = smoothstep(trailStart, backLimit, phase) * (1.0 - smoothstep(backLimit, backLimit + 0.14, phase));
-        float trailSignal = trailZone * (0.26 + 0.96 * nStreak);
-        float trailFoam = step(0.54 + (dither - 0.5) * 0.34, trailSignal) * 0.74;
-
-        // Deep-water wind streaks (<= 5% coverage)
+        // Deep-water wind streaks
         vec2 windUv = vec2(along * 0.075 - uTime * 0.14, perp * 0.48);
-        float wNoise = fbm(windUv);
-        float deepMask = smoothstep(3.2, 5.2, waterDepth) * (1.0 - corePixel) * (1.0 - trailZone);
-        float windStreak = step(0.74 + (dither - 0.5) * 0.06, wNoise) * deepMask * 0.56;
+        float wNoise = vnoise(windUv);
+        float deepMask = smoothstep(3.2, 5.2, waterDepth) * (1.0 - wallMask);
+        float windStreak = step(0.79, wNoise) * deepMask * 0.22;
 
-        float totalFoam = clamp(max(corePixel, max(trailFoam, windStreak)), 0.0, 1.0);
+        float totalFoam = clamp(max(corePixel, max(trailFoam, max(frontStreak, windStreak))), 0.0, 1.0);
+        float darkMottle = step(0.72, nSwirl) * corePixel;
+        float leadHighlight = 1.0 - step(0.22, crestPos);
 
         vec3 colFoamBright = vec3(0.97, 1.00, 1.00);
         vec3 colFoamMid    = vec3(0.84, 0.96, 0.97);
@@ -312,11 +345,6 @@ export function createSea(scene) {
           finalCol = mix(finalCol, shoreFoamCol, shoreFoam);
         }
 
-        // Keep the shaded leading face distinctly blue so its slope remains readable at night.
-        vec3 frontTint = uAmbientDark > 0.1 ? vec3(0.045, 0.135, 0.245) : vec3(0.045, 0.20, 0.40);
-        float frontDetail = 0.88 + 0.12 * patchNoise + 0.06 * sin(phase * 13.0 + patchNoise * 3.0);
-        finalCol = mix(finalCol, max(finalCol, frontTint * frontDetail), leadingFace * swellBig * (1.0 - totalFoam) * (1.0 - shoreInfluence * 0.5));
-
         // Bright, thin foam line within distance 0 to 1 of the shore map, broken up by noise.
         if (shoreD >= 0.0 && shoreD <= 1.0 && shoreLand < 0.5) {
           vec2 lp = (floor(vWorldPos.xz / 0.16) + 0.5) * 0.16;
@@ -335,7 +363,7 @@ export function createSea(scene) {
         float depthAlpha = mix(0.10, 0.90, smoothstep(1.85, 5.2, waterDepth));
         float shoreAlpha = mix(0.65, 0.94, smoothstep(0.0, isSandbar ? 4.0 : 5.5, shoreD));
         depthAlpha = mix(depthAlpha, shoreAlpha, shoreInfluence);
-        float wallOpacity = smoothstep(2.0, 7.0, vSwellY) * 0.98;
+        float wallOpacity = smoothstep(2.0, 7.0, vSwellY) * mix(0.98, 0.76, wallMask * (1.0 - slopeMask));
         float alpha = clamp(max(max(max(depthAlpha, wallOpacity), shoreFoam * 0.95), max(totalFoam * 0.96, troughBand * 0.86 * (1.0 - shoreInfluence))), 0.10, 0.97);
 
         alpha = mix(alpha, 1.0, shoreLine);
