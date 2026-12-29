@@ -309,6 +309,8 @@ function refreshAimPreview(dt, force = false) {
   if (!ui) return;
   aimPreview.update(dt, playerShip, battle.enemies, simTime, currentWeather,
     activeMode === "play" && !inTitle && !isEnded(), screenToSeaWorld, force);
+  // While the harpoon is hooked the red aim lines dominate the picture; fade them out.
+  aimPreview.lines.material.opacity = harpoon.state.status === "hooked" ? 0.0 : 0.9;
 }
 
 const harpoon = createHarpoonSystem(scene, {

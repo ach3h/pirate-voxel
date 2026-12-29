@@ -1,4 +1,4 @@
-import { obstacleContains } from "./hullCollision.js";
+import { obstacleContains, hullContact } from "./hullCollision.js";
 import * as THREE from "three";
 import { buildVoxelGeometry, loadVoxGeometry } from "./voxLoader.js";
 import { sampleWaveAtWorld } from "./waves.js";
@@ -66,7 +66,10 @@ export function createHarpoonSystem(scene, callbacks = {}) {
   }
   const ribbonMat = new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
-    toneMapped: false,
+    toneMapped: false, fog: false,
+    // transparent pass: the sea is transparent and draws after all opaque objects,
+    // so an opaque ribbon would be painted over (and tinted) by the water.
+    transparent: true,
   });
   const ribbon = new THREE.Mesh(ribbonGeom, ribbonMat);
   ribbon.frustumCulled = false;
@@ -226,6 +229,46 @@ export function createHarpoonSystem(scene, callbacks = {}) {
   let currentTime = 0;
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
+
+  function hullLength(ship) {
+    const art = ship.hullMesh?.geometry.userData.art;
+    if (art?.hull_length_vox && art.voxelSize) return art.hull_length_vox * art.voxelSize;
+    return (ship.radius || 2) * 3;
+  }
+  // Reeling stops at ~1.5 player hull lengths so a readable length of cable always remains.
+  function minRopeLen(playerShip) {
+    return Math.max(HARPOON_CFG.minLen, hullLength(playerShip) * 1.5);
+  }
+
+  // Keep the hooked enemy from overlapping the player: hull clearance of at least 1 u,
+  // and never let the hulls interpenetrate while dragging or reeling.
+  function separateHookedShips(player, enemy) {
+    const c = hullContact(player, enemy);
+    const gap = -c.overlap; // >0 when separated
+    const minGap = 1.0;
+    // Also keep the ships far enough apart that a visible stretch of cable remains
+    // even when the rope is slack (e.g. the player sails toward the hooked ship).
+    const cd = Math.hypot(enemy.x - player.x, enemy.z - player.z);
+    const minCenter = minRopeLen(player) * 0.8;
+    let push = gap < minGap ? minGap - gap : 0;
+    if (cd < minCenter) push = Math.max(push, minCenter - cd);
+    if (push <= 0) return;
+    const invP = 1 / player.mass, invE = 1 / enemy.mass;
+    const sum = invP + invE;
+    // contact normal points from player toward enemy
+    player.x -= c.nx * push * (invP / sum);
+    player.z -= c.nz * push * (invP / sum);
+    enemy.x += c.nx * push * (invE / sum);
+    enemy.z += c.nz * push * (invE / sum);
+    // cancel closing velocity along the normal
+    const vn = (enemy.vx - player.vx) * c.nx + (enemy.vz - player.vz) * c.nz;
+    if (vn < 0) {
+      player.vx += c.nx * vn * (invP / sum);
+      player.vz += c.nz * vn * (invP / sum);
+      enemy.vx -= c.nx * vn * (invE / sum);
+      enemy.vz -= c.nz * vn * (invE / sum);
+    }
+  }
 
   function getAnchorWorld(ship) {
     const sinH = Math.sin(ship.heading);
@@ -402,7 +445,7 @@ export function createHarpoonSystem(scene, callbacks = {}) {
           state.localOffY = Math.max(0.6, state.hy - e.group.position.y);
           state.hx = e.x + rx; state.hz = e.z + rz;
           const distNow = Math.hypot(e.x - anchor.x, e.z - anchor.z);
-          state.ropeLen = Math.max(HARPOON_CFG.minLen, Math.min(HARPOON_CFG.maxLen, distNow + 2.5));
+          state.ropeLen = Math.max(minRopeLen(playerShip), Math.min(HARPOON_CFG.maxLen, distNow + 2.5));
           effects.spawn("hit", state.hx, state.hy + 0.3, state.hz);
           chips.burst(state.hx, state.hy + 0.4, state.hz);
           audio.play("hook");
@@ -481,7 +524,7 @@ export function createHarpoonSystem(scene, callbacks = {}) {
 
       state.reeling = Boolean(reelingInput);
       if (state.reeling) {
-        state.ropeLen = Math.max(HARPOON_CFG.minLen, state.ropeLen - HARPOON_CFG.reelSpeed * dt);
+        state.ropeLen = Math.max(minRopeLen(playerShip), state.ropeLen - HARPOON_CFG.reelSpeed * dt);
       }
 
       const hook = getHookWorld();
@@ -529,6 +572,9 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     }
 
     if (state.status === "hooked") state.hookAge += dt;
+    if (state.status === "hooked" && state.targetType === "ship" && state.targetRef && !state.targetRef.sinking) {
+      separateHookedShips(playerShip, state.targetRef);
+    }
 
     // 3) 16-segment Verlet chain integration (natural slack sag + lateral sway)
     const hookPos = getHookWorld();
@@ -736,15 +782,15 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     }
     // Core ~3.4 final px, dark outline ~1.5 final px on each side (total ~6.4 px).
     // Low-res pixel = 3 final px; outline must be >= ~1 low-res px to survive sampling.
-    const coreHalf = Math.max(0.16, worldPerPx * 2.0);
-    const outHalf = coreHalf + Math.max(0.12, worldPerPx * 2.7);
+    const coreHalf = Math.max(0.2, worldPerPx * 3.4);
+    const outHalf = coreHalf + Math.max(0.15, worldPerPx * 3.0);
     ribbonStats.coreWorld = coreHalf * 2;
     ribbonStats.outlineWorld = outHalf * 2;
     ribbonStats.worldPerPx = worldPerPx;
 
     const taut = state.status === "hooked" ? state.tension : 0;
-    const steel = [0x8d9ba7, 0xa9b7c2, 0xd2dde5];
-    const bright = [0xbccad4, 0xd6e1e8, 0xffffff];
+    const steel = [0xb4c1cb, 0xcdd8e0, 0xf4f9fc];
+    const bright = [0xd6e0e7, 0xe8f0f4, 0xffffff];
     const mix = Math.min(1, taut * 1.2);
     const cols = [];
     for (let c = 0; c < 3; c++) {
