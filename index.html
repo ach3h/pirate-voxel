@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pirate Voxel 3D — R4 海战波次、锁链鱼叉与雷暴夜战</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>黑帆体素海战 3D · Pirate Voxel</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a5fb4'/><path d='M2 10 Q8 4 14 10' stroke='%23e6fcff' stroke-width='2' fill='none'/></svg>" />
   <script type="importmap">
     {
@@ -139,6 +139,7 @@
       padding: 8px 22px; font-size: 14px; border: none; border-radius: 6px;
     }
   </style>
+  <link rel="stylesheet" href="./src/ui.css" />
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -168,8 +169,8 @@
     </div>
   </div>
 
-  <div id="r1-hud">
-    <h1>R4 · 海战波次、鱼叉与雷暴</h1>
+  <div id="r1-hud" class="hidden">
+    <h1>画面与场景设置</h1>
     <div class="row"><span>低分目标</span><span id="info-res">—</span></div>
     <div class="row">
       <span>模式</span>
@@ -201,19 +202,20 @@
       <input id="ctrl-pitch" type="range" min="45" max="80" step="1" value="65" />
     </div>
     <div class="row">
-      <span>镜距 <b id="val-dist">54</b></span>
-      <input id="ctrl-dist" type="range" min="35" max="80" step="1" value="54" />
+      <span>镜距 <b id="val-dist">70</b></span>
+      <input id="ctrl-dist" type="range" min="35" max="100" step="1" value="70" />
     </div>
     <div class="row"><button id="btn-verify" style="width:100%">运行 JS / GPU 一致性测试</button></div>
     <div id="verify-out"></div>
-    <div class="hint">W/S 帆 · A/D 舵 · Q/E 齐射 · 左键/Space 鱼叉 · R 收 · F 放 · T 天气 · H 面板</div>
+    <div class="hint">W/S 帆 · A/D 舵 · Q/E 齐射 · 左键/Space 鱼叉 · R 收 · F 放 · T 天气 · M 静音 · H 帮助 · F2 面板</div>
   </div>
 
   <div id="result-modal" class="hidden">
     <div class="modal-card">
       <h2 id="result-title">胜利！</h2>
       <p id="result-desc"></p>
-      <button id="btn-restart">再来一局</button>
+      <div id="result-stats" class="result-grid"></div>
+      <div class="result-actions"><button id="btn-restart">再来一局</button><button id="btn-result-title">返回标题页</button></div>
     </div>
   </div>
 

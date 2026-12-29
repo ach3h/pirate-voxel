@@ -1,4 +1,6 @@
+import { nearestOnHull } from "./hullCollision.js";
 import * as THREE from "three";
+import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
 import { sampleWaveAtWorld, getSeabedY, WIND_DIR } from "./waves.js";
 import {
@@ -201,7 +203,7 @@ function createLanternWaterGlow(scene, radius = 9.0) {
  * R4 Upgraded Bright-White Pixel-Dithered V-Wake (matches Ref 03):
  * Starts narrow & bright white right at the stern, progressively widens, fades and breaks up with Bayer dithering.
  */
-function createDynamicWake(scene, maxPoints = 52) {
+function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
   const vertsPerArm = maxPoints * 2;
   const totalVerts = vertsPerArm * 2;
   const positions = new Float32Array(totalVerts * 3);
@@ -274,25 +276,24 @@ function createDynamicWake(scene, maxPoints = 52) {
         return (v + 0.5) / 16.0;
       }
 
-      void main() {
-        if (vAlpha < 0.02) discard;
-        // Soft cross-ribbon core (brightest in middle of each V arm)
-        float crossCore = 1.0 - abs(vUv.x * 2.0 - 1.0);
-        // Break up progressively toward tail (vUv.y -> 1)
-        float n = vnoise(vec2(vUv.x * 5.0, vUv.y * 18.0 - uTime * 3.5));
-        float breakup = mix(1.0, 0.35 + 0.85 * n, smoothstep(0.10, 0.85, vUv.y));
-        float signal = vAlpha * (0.45 + 0.65 * crossCore) * breakup;
-
-        float dither = bayer4(gl_FragCoord.xy);
-        float pix = step(0.24 + (dither - 0.5) * 0.36, signal);
-        if (pix < 0.5) discard;
-
-        // Bright crisp white at stern fading to light cyan-white toward tail (matches Ref 03)
-        vec3 colBright = vec3(0.96, 1.00, 1.00);
-        vec3 colTail   = vec3(0.76, 0.96, 0.99);
-        vec3 col = mix(colBright, colTail, smoothstep(0.15, 0.85, vUv.y));
-        col *= (1.0 - uAmbientDark * 0.40);
-        float alpha = clamp(mix(0.96, 0.55, vUv.y), 0.35, 0.96);
+void main() {
+        if (vAlpha < 0.005) discard;
+        float u = vUv.y;
+        float crossDist = abs(vUv.x * 2.0 - 1.0);
+        float later = clamp((u - 0.333333) / 0.666667, 0.0, 1.0);
+        float n = vnoise(vec2(vUv.x * 2.4 + 3.1, u * 32.0));
+        float n2 = hash21(floor(vec2(vUv.x * 5.0, u * 65.0)));
+        if (u > 0.333333) {
+          float threshold = 0.22 + 0.72 * later;
+          float noiseValue = n * 0.78 + n2 * 0.22;
+          float edgeBreak = crossDist * crossDist * 0.22 * later;
+          float dither = (bayer4(gl_FragCoord.xy) - 0.5) * 0.16;
+          if (noiseValue - edgeBreak + dither < threshold) discard;
+        }
+        if (u >= 0.999) discard;
+        vec3 col = mix(vec3(1.0), vec3(0.80, 0.96, 0.98), later);
+        col *= (1.0 - uAmbientDark * 0.30);
+        float alpha = (1.0 - later * later) * 0.98 * min(1.0, vAlpha);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -303,111 +304,169 @@ function createDynamicWake(scene, maxPoints = 52) {
   mesh.renderOrder = 3;
   scene.add(mesh);
 
+  // Historical stern positions, newest first. The first point follows the stern.
   const trail = [];
-  let sampleAccum = 0;
+  const samples = Array.from({ length: maxPoints }, () => ({ x: 0, z: 0, rx: 1, rz: 0, y: 0 }));
+  let shipLength = 8.0 * initialScale;
+  let sternOffset = 4.86 * initialScale;
+  let widthScale = initialScale;
+  let fade = 1;
+  let initialized = false;
+  let seedInfo = null;
+  let renderedLength = 0;
 
-  return {
+  function stern(x, z, heading) {
+    return { x: x + Math.sin(heading) * sternOffset, z: z + Math.cos(heading) * sternOffset };
+  }
+
+  const api = {
     mesh,
     uniforms,
+    get info() { return { length: renderedLength, shipLength, sternOffset, fade, points: trail.length }; },
+    samples,
+    setDimensions(length, sternZ, beam) {
+      if (length > 0.5) shipLength = length;
+      if (sternZ > 0) sternOffset = sternZ;
+      widthScale = Math.max(0.65, Math.min(1.6, beam / 1.8));
+      if (seedInfo) {
+        const s = seedInfo;
+        this.seedBehind(s.x, s.z, s.heading, s.speed, s.t, s.ampScale, s.speedScale);
+      }
+    },
     clear() {
       trail.length = 0;
+      initialized = false;
+      renderedLength = 0;
+      seedInfo = null;
       alphas.fill(0);
       geom.attributes.aAlpha.needsUpdate = true;
     },
     seedBehind(x, z, heading, speed, t, ampScale = 1.0, speedScale = 1.0) {
+      seedInfo = { x, z, heading, speed, t, ampScale, speedScale };
       trail.length = 0;
-      const sinH = Math.sin(heading);
-      const cosH = Math.cos(heading);
-      const fwdX = -sinH;
-      const fwdZ = -cosH;
-      const rightX = cosH;
-      const rightZ = -sinH;
-      for (let i = 0; i < 28; i++) {
-        const dist = 3.2 + i * 1.35;
-        trail.push({
-          x: x - fwdX * dist,
-          z: z - fwdZ * dist,
-          rx: rightX,
-          rz: rightZ,
-          age: i * 0.085,
-          speed,
-        });
+      const p = stern(x, z, heading);
+      const length = shipLength * 3.7;
+      for (let i = 0; i <= 40; i++) {
+        const d = length * i / 40;
+        trail.push({ x: p.x + Math.sin(heading) * d, z: p.z + Math.cos(heading) * d, h: heading });
       }
+      fade = 1;
+      initialized = true;
       this.rebuildGeometry(t, ampScale, speedScale);
     },
     update(dt, x, z, heading, speed, t, ampScale = 1.0, speedScale = 1.0) {
-      uniforms.uTime.value = t;
-      const sinH = Math.sin(heading);
-      const cosH = Math.cos(heading);
-      const fwdX = -sinH;
-      const fwdZ = -cosH;
-      const rightX = cosH;
-      const rightZ = -sinH;
-
-      const maxAge = 2.6;
-      for (let i = trail.length - 1; i >= 0; i--) {
-        trail[i].age += dt;
-        if (trail[i].age > maxAge) trail.splice(i, 1);
+      seedInfo = null;
+      const p = stern(x, z, heading);
+      if (!initialized || trail.length === 0) {
+        trail.push({ ...p, h: heading });
+        initialized = true;
+      }
+      const head = trail[0];
+      const jump = Math.hypot(p.x - head.x, p.z - head.z);
+      if (jump > shipLength * 2.5) {
+        trail.length = 0;
+        trail.push({ ...p, h: heading });
+      } else if (trail.length === 1) {
+        if (jump > 0.05) trail.unshift({ ...p, h: heading });
+      } else {
+        // trail[0] is a moving endpoint; fix it once enough distance accumulated.
+        const prev = trail[1];
+        const d = Math.hypot(p.x - prev.x, p.z - prev.z);
+        if (d > shipLength * 0.09) {
+          trail.unshift({ ...p, h: heading });
+        } else {
+          head.x = p.x; head.z = p.z; head.h = heading;
+        }
       }
 
-      sampleAccum += dt;
-      if (speed > 1.8 && sampleAccum >= 0.04) {
-        sampleAccum = 0;
-        trail.unshift({
-          x: x - fwdX * 3.3,
-          z: z - fwdZ * 3.3,
-          rx: rightX,
-          rz: rightZ,
-          age: 0,
-          speed,
-        });
-        if (trail.length > maxPoints) trail.pop();
+      if (speed > 1.8) fade = Math.min(1, fade + dt * 2.0);
+      else fade = Math.max(0, fade - dt * 0.45);
+
+      let acc = 0;
+      const maxLen = shipLength * 3.7;
+      for (let i = 1; i < trail.length; i++) {
+        acc += Math.hypot(trail[i].x - trail[i - 1].x, trail[i].z - trail[i - 1].z);
+        if (acc > maxLen + shipLength * 0.2) {
+          trail.length = i + 1;
+          break;
+        }
       }
       this.rebuildGeometry(t, ampScale, speedScale);
     },
     rebuildGeometry(t, ampScale = 1.0, speedScale = 1.0) {
       uniforms.uTime.value = t;
-      const n = trail.length;
-      const maxAge = 2.6;
+      if (trail.length < 2) {
+        renderedLength = 0;
+        alphas.fill(0);
+        geom.attributes.aAlpha.needsUpdate = true;
+        return;
+      }
+      let available = 0;
+      for (let i = 1; i < trail.length; i++) {
+        available += Math.hypot(trail[i].x - trail[i - 1].x, trail[i].z - trail[i - 1].z);
+      }
+      const maxLen = shipLength * 3.7;
+      const length = Math.min(available, maxLen);
+      renderedLength = length;
+
+      let seg = 0;
+      let segStart = 0;
+      let segLen = Math.hypot(trail[1].x - trail[0].x, trail[1].z - trail[0].z);
+      for (let i = 0; i < maxPoints; i++) {
+        const d = length * i / (maxPoints - 1);
+        while (seg < trail.length - 2 && segStart + segLen < d) {
+          segStart += segLen;
+          seg++;
+          segLen = Math.hypot(trail[seg + 1].x - trail[seg].x, trail[seg + 1].z - trail[seg].z);
+        }
+        const a = trail[seg], b = trail[seg + 1];
+        const f = segLen > 1e-6 ? Math.max(0, Math.min(1, (d - segStart) / segLen)) : 0;
+        const s = samples[i];
+        s.x = a.x + (b.x - a.x) * f;
+        s.z = a.z + (b.z - a.z) * f;
+        s.y = sampleWaveAtWorld(s.x, s.z, t, 2, ampScale, speedScale).y + 0.18;
+      }
+
+      for (let i = 0; i < maxPoints; i++) {
+        const before = samples[Math.max(0, i - 1)];
+        const after = samples[Math.min(maxPoints - 1, i + 1)];
+        let dx = before.x - after.x;
+        let dz = before.z - after.z;
+        const dl = Math.hypot(dx, dz);
+        if (dl < 1e-5) {
+          dx = -Math.sin(trail[0].h);
+          dz = -Math.cos(trail[0].h);
+        } else {
+          dx /= dl; dz /= dl;
+        }
+        // Forward (-sin h, -cos h) -> right (cos h, -sin h) = (-forward.z, forward.x)
+        samples[i].rx = -dz;
+        samples[i].rz = dx;
+      }
+
       for (let arm = 0; arm < 2; arm++) {
         const sign = arm === 0 ? -1 : 1;
         const base = arm * vertsPerArm;
         for (let i = 0; i < maxPoints; i++) {
-          const p = i < n ? trail[i] : (n > 0 ? trail[n - 1] : { x: 0, z: 0, rx: 1, rz: 0, age: maxAge, speed: 0 });
-          const alongFrac = Math.min(1.0, p.age / maxAge);
-          const life = Math.max(0, 1.0 - alongFrac);
-          const speedNorm = Math.min(1.0, p.speed / 18.0);
+          const p = samples[i];
+          const d = length * i / (maxPoints - 1);
+          const u = d / maxLen;
+          const spread = (0.85 + 4.3 * u) * widthScale;
+          const later = Math.max(0, (u - 0.333) / 0.667);
+          const halfRibbon = (u <= 0.333
+            ? 0.34 + 0.12 * (u / 0.333)
+            : 0.46 + 1.35 * later) * widthScale;
 
-          // Narrow bright start at stern (spread 0.55), fanning out into crisp V
-          const spread = 0.55 + p.age * (2.15 + speedNorm * 1.45);
-          const halfRibbon = 0.42 + p.age * 0.72;
-
-          const innerOff = sign * Math.max(0.05, spread - halfRibbon);
-          const outerOff = sign * (spread + halfRibbon);
-
-          const ix = p.x + p.rx * innerOff;
-          const iz = p.z + p.rz * innerOff;
-          const ox = p.x + p.rx * outerOff;
-          const oz = p.z + p.rz * outerOff;
-
-          const wy = n > 0 && i < n ? sampleWaveAtWorld(p.x, p.z, t, 2, ampScale, speedScale).y + 0.18 : -10;
-          const a = (i < n ? Math.pow(life, 1.35) * speedNorm * 1.05 : 0);
-
-          const vi = (base + i * 2) * 3;
-          const ui = (base + i * 2) * 2;
-          positions[vi] = ix;
-          positions[vi + 1] = wy;
-          positions[vi + 2] = iz;
-          uvs[ui] = 0;
-          uvs[ui + 1] = alongFrac;
-          alphas[base + i * 2] = a;
-
-          positions[vi + 3] = ox;
-          positions[vi + 4] = wy;
-          positions[vi + 5] = oz;
-          uvs[ui + 2] = 1;
-          uvs[ui + 3] = alongFrac;
-          alphas[base + i * 2 + 1] = a;
+          for (let side = 0; side < 2; side++) {
+            const off = sign * (side === 0 ? Math.max(0.05, spread - halfRibbon) : spread + halfRibbon);
+            const k = base + i * 2 + side;
+            positions[k * 3] = p.x + p.rx * off;
+            positions[k * 3 + 1] = p.y;
+            positions[k * 3 + 2] = p.z + p.rz * off;
+            uvs[k * 2] = side;
+            uvs[k * 2 + 1] = u;
+            alphas[k] = fade;
+          }
         }
       }
       geom.attributes.position.needsUpdate = true;
@@ -415,6 +474,7 @@ function createDynamicWake(scene, maxPoints = 52) {
       geom.attributes.aAlpha.needsUpdate = true;
     },
   };
+  return api;
 }
 
 function createSplashPool(scene, maxCount = 140) {
@@ -433,6 +493,7 @@ function createSplashPool(scene, maxCount = 140) {
   const dummy = new THREE.Object3D();
 
   return {
+    mesh: inst,
     spawn(x, y, z, vx, vy, vz, scale = 1.0, maxLife = 0.55) {
       const p = particles[cursor];
       cursor = (cursor + 1) % maxCount;
@@ -491,6 +552,79 @@ function createSplashPool(scene, maxCount = 140) {
   };
 }
 
+
+function installHitFlash(mesh) {
+  const mat = mesh.material;
+  const flash = { value: 0 };
+  const fill = { value: 0.82 };
+  mat.userData.hitFlash = flash;
+  mat.userData.shipFill = fill;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHitFlash = flash;
+    shader.uniforms.uShipFill = fill;
+    shader.fragmentShader = "uniform float uHitFlash;\nuniform float uShipFill;\n" + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      "outgoingLight = mix(max(min(outgoingLight * 1.5, diffuseColor.rgb * 1.02 + vec3(0.02)), diffuseColor.rgb * uShipFill), vec3(1.0), uHitFlash);\n#include <opaque_fragment>"
+    );
+  };
+  mat.customProgramCacheKey = () => "ship-hit-flash-r5";
+}
+
+const bubbleGeometry = new THREE.IcosahedronGeometry(1, 0);
+const bubbleMaterial = new THREE.MeshBasicMaterial({
+  color: 0xc9f8ff, transparent: true, opacity: 0.88, depthWrite: false,
+});
+
+function createSinkBubbles(scene) {
+  const count = 48;
+  const mesh = new THREE.InstancedMesh(bubbleGeometry, bubbleMaterial, count);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 6;
+  mesh.count = 0;
+  scene.add(mesh);
+  const parts = [];
+  const dummy = new THREE.Object3D();
+  let accum = 0;
+  return {
+    mesh,
+    get count() { return parts.length; },
+    update(dt, ship, t, weather) {
+      if (ship.sinking && !ship.dead) {
+        accum += dt;
+        while (accum >= 0.035) {
+          accum -= 0.035;
+          const along = (Math.random() - 0.5) * 7.0;
+          const side = (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 1.5);
+          const cs = Math.cos(ship.heading), sn = Math.sin(ship.heading);
+          if (parts.length < count) parts.push({
+            x: ship.x + side * cs - along * sn,
+            z: ship.z + side * sn + along * cs,
+            age: 0, life: 0.55 + Math.random() * 0.65,
+            size: 0.16 + Math.random() * 0.25,
+          });
+          audio.play("bubble", ship.team === "player" ? 1 : 0.5);
+        }
+      }
+      for (let i = parts.length - 1; i >= 0; i--) {
+        parts[i].age += dt;
+        if (parts[i].age >= parts[i].life) parts.splice(i, 1);
+      }
+      parts.forEach((p, i) => {
+        const f = p.age / p.life;
+        const w = sampleWaveAtWorld(p.x, p.z, t, 2, weather.ampScale ?? 1, weather.speedScale ?? 1);
+        dummy.position.set(p.x + Math.sin(p.age * 8 + i) * 0.08, w.y + 0.15 + f * 1.25, p.z);
+        dummy.scale.setScalar(p.size * (f < 0.8 ? 0.65 + f * 0.65 : (1 - f) * 5.85));
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      });
+      mesh.count = parts.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    clear() { parts.length = 0; mesh.count = 0; accum = 0; },
+  };
+}
+
 export function createVoxelShip(scene, options = {}) {
   const cfg = options.cfg || PLAYER_SHIP_CFG;
   const {
@@ -510,6 +644,7 @@ export function createVoxelShip(scene, options = {}) {
 
   const group = new THREE.Group();
   let hullMesh = buildFallbackHullMesh(fallbackOptions);
+  installHitFlash(hullMesh);
   group.add(hullMesh);
 
   const waterlineFoam = createWaterlineFoam(4.6 * foamScale, 1.85 * foamScale);
@@ -525,19 +660,68 @@ export function createVoxelShip(scene, options = {}) {
 
   scene.add(group);
 
-  const wake = enableWake ? createDynamicWake(scene) : null;
+  const wake = enableWake ? createDynamicWake(scene, foamScale) : null;
   const splash = enableSplash ? createSplashPool(scene) : null;
 
   let voxLoaded = false;
+  let artDimensionsApplied = false;
+  let disposed = false;
+  let bubbles = null;
   let voxReadyPromise = Promise.resolve(false);
   if (voxUrl) {
     voxReadyPromise = loadVoxModel(voxUrl, { voxelSize, axisMode: "ship", yPivotOffset })
       .then((loadedMesh) => {
+        if (disposed) {
+          loadedMesh.material.dispose();
+          return false;
+        }
         group.remove(hullMesh);
-        hullMesh.geometry.dispose();
+        if (!hullMesh.geometry.userData.sharedVox) hullMesh.geometry.dispose();
+        hullMesh.material.dispose();
         hullMesh = loadedMesh;
+        installHitFlash(hullMesh);
         group.add(hullMesh);
         voxLoaded = true;
+
+        const art = hullMesh.geometry.userData.art;
+        if (art?.hull_bounds_vox && art.hull_length_vox && art.hull_beam_vox) {
+          const sc = art.voxelSize;
+          const len = art.hull_length_vox * sc;
+          const beam = art.hull_beam_vox * sc;
+          const stern = (art.origin_vox[0] - art.hull_bounds_vox.min[0]) * sc;
+          const bow = (art.hull_bounds_vox.max_exclusive[0] - art.origin_vox[0]) * sc;
+          wake?.setDimensions(len, stern - 0.1, beam * 0.5);
+          waterlineFoam.mesh.scale.set((beam * 0.5) / (1.85 * foamScale), 1, (len * 0.5) / (4.6 * foamScale));
+          waterlineFoam.mesh.position.z = (stern - bow) * 0.5;
+          if (art.lanterns_vox?.length) {
+            const ls = art.lanterns_vox;
+            const avg = [0, 1, 2].map((k) => ls.reduce((sum, p) => sum + p[k], 0) / ls.length);
+            lanternLight.position.set(
+              (avg[1] - art.origin_vox[1]) * sc,
+              (avg[2] - art.origin_vox[2]) * sc,
+              (art.origin_vox[0] - avg[0]) * sc
+            );
+          }
+          artDimensionsApplied = true;
+        }
+
+        // Derive wake dimensions from the loaded hull so replacement .vox files fit automatically.
+        const pos = hullMesh.geometry.attributes.position;
+        const bounds = hullMesh.geometry.boundingBox;
+        if (wake && pos && bounds && !artDimensionsApplied) {
+          let minZ = Infinity, maxZ = -Infinity, minX = Infinity, maxX = -Infinity;
+          const waterlineTop = Math.min(bounds.max.y, Math.max(bounds.min.y + 0.6, 0.45));
+          for (let i = 0; i < pos.count; i++) {
+            if (pos.getY(i) > waterlineTop) continue;
+            const z = pos.getZ(i), x = pos.getX(i);
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+          }
+          if (Number.isFinite(minZ)) wake.setDimensions(maxZ - minZ, maxZ - 0.12, (maxX - minX) * 0.5);
+          else wake.setDimensions(bounds.max.z - bounds.min.z, bounds.max.z, 1.8 * foamScale);
+        }
         return true;
       })
       .catch((err) => {
@@ -598,10 +782,12 @@ export function createVoxelShip(scene, options = {}) {
       if (this.sinking || this.dead) return false;
       const d = Math.max(1, Math.round(dmg));
       this.hp = Math.max(0, this.hp - d);
-      this.flashTimer = 0.08;
+      this.flashTimer = 0.18;
+      if (hullMesh.material.userData.hitFlash) hullMesh.material.userData.hitFlash.value = 0.92;
       if (this.hp <= 0) {
         this.sinking = true;
         this.sinkTimer = 0;
+        audio.play("sink", this.team === "player" ? 1 : 0.65);
       }
       return true;
     },
@@ -611,9 +797,8 @@ export function createVoxelShip(scene, options = {}) {
       this.stbdCd = Math.max(0, this.stbdCd - dt);
       if (this.flashTimer > 0) {
         this.flashTimer = Math.max(0, this.flashTimer - dt);
-        if (hullMesh.material && hullMesh.material.emissive) {
-          hullMesh.material.emissive.setHex(this.flashTimer > 0 ? 0xffffff : 0x000000);
-          hullMesh.material.emissiveIntensity = this.flashTimer > 0 ? 0.78 : 0.0;
+        if (hullMesh.material.userData.hitFlash) {
+          hullMesh.material.userData.hitFlash.value = this.flashTimer > 0 ? Math.min(0.92, 0.25 + this.flashTimer * 4.0) : 0;
         }
       }
       if (this.sinking) {
@@ -627,13 +812,42 @@ export function createVoxelShip(scene, options = {}) {
       }
     },
 
+    get bubbles() { return bubbles; },
+    resetVisuals() {
+      this.flashTimer = 0;
+      this.sinkTimer = 0;
+      if (hullMesh.material.userData.hitFlash) hullMesh.material.userData.hitFlash.value = 0;
+      hullMesh.rotation.set(0, 0, 0);
+      bubbles?.clear();
+      if (wake) wake.mesh.visible = true;
+    },
+    tickEffects(dt, t, weather) {
+      if (this.sinking && !bubbles && !disposed) bubbles = createSinkBubbles(scene);
+      if (bubbles) bubbles.update(dt, this, t, weather);
+      if (wake && this.sinking) {
+        // Leave the existing wake in place and fade it while the hull goes down.
+        wake.mesh.visible = this.sinkTimer < 1.0;
+      }
+    },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       scene.remove(this.group);
-      scene.remove(this.seabedShadow.mesh);
-      scene.remove(this.lanternGlow.mesh);
-      if (this.wake) scene.remove(this.wake.mesh);
-      if (this.splash) {
-        // splash pool owned only by player; ignore for enemies
+      const roots = [this.group, this.seabedShadow.mesh, this.lanternGlow.mesh];
+      if (this.wake) roots.push(this.wake.mesh);
+      if (this.splash) roots.push(this.splash.mesh);
+      if (bubbles) roots.push(bubbles.mesh);
+      for (const root of roots) {
+        scene.remove(root);
+        root.traverse((obj) => {
+          if (obj.isLight) obj.dispose();
+          if (obj.geometry && !obj.geometry.userData.sharedVox && obj.geometry !== bubbleGeometry) obj.geometry.dispose();
+          if (obj.material && obj.material !== bubbleMaterial) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) m.dispose();
+          }
+          if (obj.isInstancedMesh) obj.dispose();
+        });
       }
     },
 
@@ -725,15 +939,16 @@ export function createVoxelShip(scene, options = {}) {
 
       // Island & reef collisions (callback reports impact velocity for energy damage)
       for (const obs of obstacles) {
-        const dx = this.x - obs.x;
-        const dz = this.z - obs.z;
+        const near = nearestOnHull(this, obs.x, obs.z);
+        const dx = near.x - obs.x;
+        const dz = near.z - obs.z;
         const dist = Math.hypot(dx, dz);
-        const minDist = this.radius + obs.radius;
+        const minDist = near.r + obs.radius;
         if (dist < minDist && dist > 1e-4) {
           const nx = dx / dist;
           const nz = dz / dist;
-          this.x = obs.x + nx * minDist;
-          this.z = obs.z + nz * minDist;
+          this.x += nx * (minDist - dist);
+          this.z += nz * (minDist - dist);
           const vn = this.vx * nx + this.vz * nz;
           if (vn < 0) {
             const impactSpeed = -vn;
@@ -782,6 +997,9 @@ export function createVoxelShip(scene, options = {}) {
       const ampScale = weather.ampScale ?? 1.0;
       const speedScale = weather.speedScale ?? 1.0;
       const lanternInt = weather.lanternIntensity ?? 0.0;
+      if (hullMesh.material.userData.shipFill) {
+        hullMesh.material.userData.shipFill.value = 0.82 * (1.0 - (weather.ambientDark ?? 0) * 1.05);
+      }
 
       const sinH = Math.sin(this.heading);
       const cosH = Math.cos(this.heading);
@@ -803,13 +1021,15 @@ export function createVoxelShip(scene, options = {}) {
       const slopeFwd = (bow.y - stern.y) / (halfLen * 2.0);
       const pitch = Math.atan(slopeFwd) * 0.88;
       const heel = -this.rudder * Math.min(1, this.speed / 22) * 0.14;
-      const sinkDrop = this.sinking ? Math.min(1.0, this.sinkTimer / 3.0) * 6.5 : 0;
-      const roll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 0.88 + heel + (this.sinking ? sinkDrop * 0.12 : 0);
+      const sinkProgress = this.sinking ? Math.min(1.0, this.sinkTimer / 3.0) : 0;
+      const sinkDrop = sinkProgress * sinkProgress * 6.5 + sinkProgress * 0.6;
+      const tilt = THREE.MathUtils.smoothstep(sinkProgress, 0.0, 0.55);
+      const roll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 0.88 + heel + tilt * 0.78;
 
       group.position.set(this.x, avgY + 0.12 - sinkDrop, this.z);
       group.rotation.order = "YXZ";
       group.rotation.y = this.heading;
-      group.rotation.x = pitch;
+      group.rotation.x = pitch - tilt * 0.38;
       group.rotation.z = roll;
 
       waterlineFoam.uniforms.uTime.value = t;

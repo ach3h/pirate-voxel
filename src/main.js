@@ -1,3 +1,4 @@
+import { createWaterArt } from "./waterArt.js";
 import * as THREE from "three";
 import { createSeabed } from "./seabed.js";
 import { createSea, runGpuJsWaveConsistencyTest } from "./sea.js";
@@ -8,6 +9,22 @@ import { createHarpoonSystem } from "./harpoon.js";
 import { createBattleManager } from "./enemyAI.js";
 import { createWeatherOverlay } from "./weather.js";
 import { createPixelPipeline } from "./pixelPass.js";
+import { audio } from "./audio.js";
+import { createGameUI } from "./ui.js";
+
+let ui = null;
+let inTitle = false;
+let helpOpen = false;
+let pauseOverlay = false;
+let matchTime = 0;
+let shakeTrauma = 0;
+let shakeClock = 0;
+let pendingResult = null;
+let pendingResultTime = 0;
+
+function addShake(amount) {
+  if (!inTitle) shakeTrauma = Math.min(1.0, Math.max(shakeTrauma, amount));
+}
 import { WORLD_SCALE, WIND_DIR, PRIMARY_WAVE_ANGLE_DEG, sampleWaveAtWorld } from "./waves.js";
 import {
   MAP_HALF,
@@ -51,7 +68,7 @@ const camState = {
   targetX: 0,
   targetZ: 0,
   pitchDeg: 65,
-  distance: 54,
+  distance: 70,
   fov: 35,
   followPlayer: true,
   lookAheadFactor: 0.28,
@@ -61,10 +78,19 @@ function updateCameraImmediate() {
   const pitchRad = THREE.MathUtils.degToRad(camState.pitchDeg);
   const dy = Math.sin(pitchRad) * camState.distance;
   const dz = Math.cos(pitchRad) * camState.distance;
-  camera.fov = camState.fov;
-  camera.position.set(camState.targetX, dy, camState.targetZ + dz);
-  camera.lookAt(camState.targetX, 0, camState.targetZ);
+  let fov = camState.fov;
+  if (camera.aspect < 1) {
+    const half = THREE.MathUtils.degToRad(fov) * 0.5;
+    fov = Math.min(72, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) / Math.sqrt(Math.max(0.2, camera.aspect)))));
+  }
+  camera.fov = fov;
+  const amount = shakeTrauma * shakeTrauma * 0.65;
+  const ox = Math.sin(shakeClock * 71.0) * amount;
+  const oy = Math.cos(shakeClock * 89.0) * amount * 0.65;
+  camera.position.set(camState.targetX + ox, dy + oy, camState.targetZ + dz);
+  camera.lookAt(camState.targetX + ox, oy, camState.targetZ);
   camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
 }
 
 // --- Floating world-projected text layer ("巨浪吞弹！", damage numbers, hook notices) ---
@@ -110,19 +136,23 @@ function updateFloatingTexts(dt) {
 // --- World & Systems ---
 const seabed = createSeabed(scene);
 const sea = createSea(scene);
+const waterArt = createWaterArt(sea, seabed);
 const islands = createIslands(scene);
 const weatherOverlay = createWeatherOverlay(scene, weatherCanvas);
 
 const combat = createCombatSystem(scene, {
+  onFeedback: addShake,
   onFloatingText: (txt, x, y, z, col) => spawnFloatingText(txt, x, y, z, col, false),
   onWaveBlocked: (x, y, z) => spawnFloatingText("巨浪吞弹！", x, y, z, "#aef8ff", true),
 });
 
 const harpoon = createHarpoonSystem(scene, {
-  onHook: (name, x, y, z) => spawnFloatingText(`钩住 ${name}！`, x, y, z, "#ffe296", false),
+  onFeedback: addShake,
+  onHook: (name, x, y, z) => spawnFloatingText(`钩住 ${name}！`, x, y + 2.2, z, "#ffe296", false),
 });
 
 const battle = createBattleManager(scene, combat, {
+  onFeedback: addShake,
   onFloatingText: (txt, x, y, z, col) => spawnFloatingText(txt, x, y, z, col, false),
   onMatchEnd: (result) => showResultModal(result),
 });
@@ -157,6 +187,7 @@ function setWeather(id) {
   sea.uniforms.uSpeedScale.value = currentWeather.speedScale;
   sea.uniforms.uAmbientDark.value = currentWeather.ambientDark;
   seabed.uniforms.uAmbientDark.value = currentWeather.ambientDark;
+  waterArt.setWeather(currentWeather.id);
 
   const bright = 1.0 - currentWeather.ambientDark * 0.65;
   sunLight.intensity = 1.38 * bright;
@@ -165,11 +196,12 @@ function setWeather(id) {
 }
 
 // --- Pixelation Pipeline ---
-const pixelPass = createPixelPipeline(renderer, 3);
+const initialTouch = window.matchMedia("(pointer: coarse)").matches || new URLSearchParams(location.search).has("touch");
+const pixelPass = createPixelPipeline(renderer, initialTouch ? 4 : 3);
 
 function handleResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
   renderer.setSize(w, h, false);
   weatherOverlay.resize(w, h);
   camera.aspect = w / h;
@@ -181,22 +213,68 @@ function handleResize() {
 window.addEventListener("resize", handleResize);
 
 // --- Match Result Modal ---
-function showResultModal(result) {
-  const modal = document.getElementById("result-modal");
-  const title = document.getElementById("result-title");
-  const desc = document.getElementById("result-desc");
-  if (!modal) return;
-  modal.classList.remove("hidden");
-  if (result === "victory") {
-    title.textContent = "🏴‍☠️ 胜利！征服全部 4 波敌舰";
-    desc.textContent = `共击沉 ${battle.state.totalSunk} 艘敌船 · 命中 ${combat.state.stats.hits} 发 · 巨浪吞弹 ${combat.state.stats.blocked} 发`;
-  } else {
-    title.textContent = "💀 战败！旗舰沉没";
-    desc.textContent = `止步第 ${battle.state.waveIndex + 1} 波 · 共击沉 ${battle.state.totalSunk} 艘敌船`;
+function getMatchStats() {
+  const st = combat.state.stats;
+  let sunk = battle.state.totalSunk;
+  if (battle.state.status === "defeat") {
+    sunk += battle.enemies.filter((e) => e.sinking || e.dead).length;
   }
+  return {
+    sunk,
+    fired: st.fired,
+    hits: st.hits,
+    accuracy: st.fired > 0 ? (st.hits / st.fired) * 100 : 0,
+    blocked: st.blocked,
+    enemyBlocked: Math.max(0, st.totalBlocked - st.blocked),
+    harpoonKills: battle.state.harpoonKills,
+    time: matchTime,
+    hp: playerShip.hp,
+  };
+}
+
+function showResultModal(result) {
+  pendingResult = { result, stats: getMatchStats() };
+  pendingResultTime = 1.8;
+  ui?.clearInput();
+  keys.clear();
+  audio.play(result);
+}
+
+function displayResultModal() {
+  if (!pendingResult) return;
+  const { result, stats } = pendingResult;
+  pendingResult = null;
+  const modal = document.getElementById("result-modal");
+  document.getElementById("result-title").textContent = result === "victory" ? "胜利！征服全部 4 波敌舰" : "战败！旗舰沉没";
+  const secs = Math.floor(stats.time);
+  const time = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+  document.getElementById("result-desc").textContent =
+    (result === "victory" ? "完成全部 4 波战斗" : "止步第 " + (battle.state.waveIndex + 1) + " 波") + " · 用时 " + time;
+  const entries = [
+    ["命中率", stats.accuracy.toFixed(1) + "%"],
+    ["巨浪吞弹", String(stats.blocked)],
+    ["鱼叉撞击击沉", String(stats.harpoonKills)],
+    ["击沉敌船", String(stats.sunk)],
+    ["命中 / 发射", stats.hits + " / " + stats.fired],
+    ["敌弹被浪吞掉", String(stats.enemyBlocked)],
+  ];
+  const grid = document.getElementById("result-stats");
+  grid.replaceChildren();
+  for (const [label, value] of entries) {
+    const item = document.createElement("div");
+    item.className = "result-stat";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const val = document.createElement("b");
+    val.textContent = value;
+    item.append(name, val);
+    grid.appendChild(item);
+  }
+  modal.classList.remove("hidden");
 }
 
 function hideResultModal() {
+  pendingResult = null;
   const modal = document.getElementById("result-modal");
   if (modal) modal.classList.add("hidden");
 }
@@ -207,7 +285,17 @@ let paused = false;
 let activeMode = "play";
 
 function resetMatch(startWave = 0) {
+  activeMode = "play";
   hideResultModal();
+  playerShip.resetVisuals();
+  battle.state.harpoonKills = 0;
+  battle.state.lastImpactDamage = 0;
+  matchTime = 0;
+  shakeTrauma = 0;
+  for (const f of floatingTexts) f.el.remove();
+  floatingTexts.length = 0;
+  keys.clear();
+  ui?.clearInput();
   combat.reset();
   harpoon.reset();
   battle.state.totalSunk = 0;
@@ -231,10 +319,18 @@ function resetMatch(startWave = 0) {
   battle.spawnWave(startWave, playerShip, setWeather);
   camState.targetX = playerShip.x;
   camState.targetZ = playerShip.z;
+  inTitle = false;
+  if (ui) refreshMenus();
 }
 
 function applyPreset(name) {
   activeMode = name;
+  inTitle = false;
+  if (name !== "play") {
+    playerShip.resetVisuals();
+    showcaseBrig.resetVisuals();
+    shakeTrauma = 0;
+  }
   combat.reset();
   harpoon.reset();
   hideResultModal();
@@ -242,7 +338,7 @@ function applyPreset(name) {
   if (name === "play") {
     camState.followPlayer = true;
     camState.pitchDeg = 65;
-    camState.distance = 54;
+    camState.distance = 70;
     resetMatch(0);
   } else if (name === "shallow") {
     battle.clearEnemies();
@@ -252,7 +348,7 @@ function applyPreset(name) {
     camState.targetX = -60.0;
     camState.targetZ = 1.0;
     camState.pitchDeg = 65;
-    camState.distance = 52;
+    camState.distance = 68;
     playerShip.group.visible = true;
     playerShip.sinking = false;
     playerShip.dead = false;
@@ -278,7 +374,7 @@ function applyPreset(name) {
     camState.targetX = bestX + 12.0;
     camState.targetZ = 0.0;
     camState.pitchDeg = 65;
-    camState.distance = 54;
+    camState.distance = 70;
 
     playerShip.group.visible = true;
     playerShip.sinking = false;
@@ -299,6 +395,7 @@ function applyPreset(name) {
   }
   updateCameraImmediate();
   syncUiValues();
+  ui?.refresh({ title: inTitle, help: helpOpen, paused: false });
 }
 
 // --- Raycast mouse to sea plane (Y=0) for harpoon aiming ---
@@ -315,59 +412,140 @@ function screenToSeaWorld(clientX, clientY) {
   return { x: mouseWorld.x, z: mouseWorld.z };
 }
 
-canvas.addEventListener("mousedown", (e) => {
-  if (e.button !== 0 || activeMode !== "play" || paused) return;
+function isEnded() {
+  return activeMode === "play" && (battle.state.status === "victory" || battle.state.status === "defeat");
+}
+function canPlay() {
+  return activeMode === "play" && !paused && !inTitle && !helpOpen && !isEnded();
+}
+function refreshMenus() {
+  ui?.refresh({ title: inTitle, help: helpOpen, paused: paused && pauseOverlay && !inTitle && !helpOpen });
+}
+function autoHarpoon() {
+  let tx = playerShip.x - Math.sin(playerShip.heading) * 25;
+  let tz = playerShip.z - Math.cos(playerShip.heading) * 25;
+  let bestD = HARPOON_CFG.range;
+  for (const en of battle.enemies) {
+    if (en.sinking || en.dead) continue;
+    const d = Math.hypot(en.x - playerShip.x, en.z - playerShip.z);
+    if (d < bestD) { bestD = d; tx = en.x; tz = en.z; }
+  }
+  return harpoon.fire(playerShip, tx, tz);
+}
+function startGame() {
+  audio.unlock();
+  inTitle = false;
+  helpOpen = false;
+  paused = false;
+  pauseOverlay = false;
+  applyPreset("play");
+  ui?.resetTutorial();
+  refreshMenus();
+}
+function setHelp(open) {
+  helpOpen = Boolean(open);
+  keys.clear();
+  ui?.clearInput();
+  refreshMenus();
+}
+function setPausedState(value, overlay = false) {
+  paused = Boolean(value);
+  pauseOverlay = paused && overlay;
+  if (paused) { keys.clear(); ui?.clearInput(); }
+  refreshMenus();
+}
+function togglePause() {
+  if (inTitle || isEnded()) return;
+  if (helpOpen) { setHelp(false); return; }
+  setPausedState(!paused, true);
+}
+function showTitle() {
+  hideResultModal();
+  applyPreset("play");
+  inTitle = true;
+  helpOpen = false;
+  paused = false;
+  pauseOverlay = false;
+  keys.clear();
+  ui?.clearInput();
+  document.getElementById("r1-hud").classList.add("hidden");
+  refreshMenus();
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !canPlay()) return;
+  updateCameraImmediate();
   const pt = screenToSeaWorld(e.clientX, e.clientY);
   harpoon.fire(playerShip, pt.x, pt.z);
+});
+canvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (canPlay()) harpoon.release(false);
 });
 
 // --- Keyboard Controls ---
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
-  if (!keys.has(e.code)) {
-    if (e.code === "KeyW" || e.code === "ArrowUp") {
-      playerShip.setSailLevel(playerShip.sailLevel + 1);
-      syncUiValues();
-    } else if (e.code === "KeyS" || e.code === "ArrowDown") {
-      playerShip.setSailLevel(playerShip.sailLevel - 1);
-      syncUiValues();
-    } else if (e.code === "KeyQ") {
-      combat.fireBroadside(playerShip, -1);
-    } else if (e.code === "KeyE") {
-      combat.fireBroadside(playerShip, +1);
-    } else if (e.code === "KeyF") {
-      harpoon.release(false);
-    } else if (e.code === "Space" && activeMode === "play") {
-      // Space fires harpoon toward nearest enemy or ahead of bow
-      let tx = playerShip.x - Math.sin(playerShip.heading) * 25;
-      let tz = playerShip.z - Math.cos(playerShip.heading) * 25;
-      let bestD = HARPOON_CFG.range;
-      for (const en of battle.enemies) {
-        if (en.sinking || en.dead) continue;
-        const d = Math.hypot(en.x - playerShip.x, en.z - playerShip.z);
-        if (d < bestD) { bestD = d; tx = en.x; tz = en.z; }
-      }
-      harpoon.fire(playerShip, tx, tz);
-    } else if (e.code === "KeyT") {
-      const idx = (WEATHER_ORDER.indexOf(currentWeather.id) + 1) % WEATHER_ORDER.length;
-      setWeather(WEATHER_ORDER[idx]);
-    } else if (e.key === "1") {
-      applyPreset("shallow");
-    } else if (e.key === "2") {
-      applyPreset("megawave");
-    } else if (e.key === "3") {
-      applyPreset("play");
-    } else if (e.key.toLowerCase() === "p") {
-      paused = !paused;
-      syncUiValues();
-    } else if (e.key.toLowerCase() === "h") {
-      const hud = document.getElementById("r1-hud");
-      if (hud) hud.classList.toggle("hidden");
-    }
+  const code = e.code;
+  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code)) e.preventDefault();
+  if (keys.has(code) || e.repeat) return;
+  if (code === "KeyM") { audio.toggle(); return; }
+  if (code === "KeyH") { setHelp(!helpOpen); return; }
+  if (helpOpen) {
+    if (code === "Escape" || code === "KeyP") setHelp(false);
+    return;
   }
-  keys.add(e.code);
+  if (inTitle) {
+    if (code === "Enter") startGame();
+    return;
+  }
+  if (code === "Escape" || code === "KeyP") { togglePause(); return; }
+  if (isEnded()) {
+    if (code === "Enter") startGame();
+    return;
+  }
+  if (paused) return;
+  if (code === "F2") {
+    document.getElementById("r1-hud").classList.toggle("hidden");
+    return;
+  }
+
+  if (code === "KeyW" || code === "ArrowUp") {
+    playerShip.setSailLevel(playerShip.sailLevel + 1);
+  } else if (code === "KeyS" || code === "ArrowDown") {
+    playerShip.setSailLevel(playerShip.sailLevel - 1);
+  } else if (code === "KeyQ") {
+    combat.fireBroadside(playerShip, -1);
+  } else if (code === "KeyE") {
+    combat.fireBroadside(playerShip, +1);
+  } else if (code === "KeyF") {
+    harpoon.release(false);
+  } else if (code === "Space" && activeMode === "play") {
+    autoHarpoon();
+  } else if (code === "KeyT") {
+    const idx = (WEATHER_ORDER.indexOf(currentWeather.id) + 1) % WEATHER_ORDER.length;
+    setWeather(WEATHER_ORDER[idx]);
+  } else if (e.key === "1") {
+    applyPreset("shallow");
+  } else if (e.key === "2") {
+    applyPreset("megawave");
+  } else if (e.key === "3") {
+    applyPreset("play");
+  }
+  keys.add(code);
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
+function clearAllInput() {
+  keys.clear();
+  ui?.clearInput();
+}
+window.addEventListener("blur", clearAllInput);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    clearAllInput();
+    if (!inTitle && !isEnded() && activeMode === "play") setPausedState(true, true);
+  }
+});
 
 // --- HUD ---
 const SAIL_NAMES = ["停帆 (0)", "半帆 (1)", "满帆 (2)"];
@@ -386,26 +564,49 @@ function syncUiValues() {
   document.querySelectorAll("[data-weather]").forEach((btn) => btn.classList.toggle("active", btn.dataset.weather === currentWeather.id));
 }
 
+const hpElements = new Map();
 function updateEnemyHpBars() {
   const layer = document.getElementById("hp-layer");
   if (!layer) return;
-  layer.innerHTML = "";
-  if (activeMode !== "play") return;
-
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  for (const tgt of battle.enemies) {
-    if (!tgt.group.visible || tgt.dead) continue;
-    tmpProj.set(tgt.x, tgt.group.position.y + 6.5, tgt.z);
-    tmpProj.project(camera);
-    if (tmpProj.z > 1 || tmpProj.x < -1.1 || tmpProj.x > 1.1 || tmpProj.y < -1.1 || tmpProj.y > 1.1) continue;
-    const el = document.createElement("div");
-    el.className = "tgt-hp";
-    el.style.left = `${((tmpProj.x * 0.5 + 0.5) * w).toFixed(1)}px`;
-    el.style.top = `${((-tmpProj.y * 0.5 + 0.5) * h).toFixed(1)}px`;
-    const pct = Math.round((tgt.hp / tgt.maxHp) * 100);
-    el.innerHTML = `<div class="tgt-name">${tgt.name} ${tgt.hp}/${tgt.maxHp}</div><div class="tgt-bar"><div class="tgt-fill" style="width:${pct}%"></div></div>`;
-    layer.appendChild(el);
+  const seen = new Set();
+  const w = window.innerWidth, h = window.innerHeight;
+  if (activeMode === "play") {
+    for (const tgt of battle.enemies) {
+      if (!tgt.group.visible || tgt.dead || tgt.sinking) continue;
+      tmpProj.set(tgt.x, tgt.group.position.y + 6.5, tgt.z);
+      tmpProj.project(camera);
+      if (tmpProj.z > 1 || tmpProj.x < -1.1 || tmpProj.x > 1.1 || tmpProj.y < -1.1 || tmpProj.y > 1.1) continue;
+      let item = hpElements.get(tgt);
+      if (!item) {
+        const el = document.createElement("div");
+        el.className = "tgt-hp";
+        const name = document.createElement("div");
+        name.className = "tgt-name";
+        const bar = document.createElement("div");
+        bar.className = "tgt-bar";
+        const fill = document.createElement("div");
+        fill.className = "tgt-fill";
+        bar.appendChild(fill);
+        el.append(name, bar);
+        layer.appendChild(el);
+        item = { el, name, fill, hp: -1 };
+        hpElements.set(tgt, item);
+      }
+      seen.add(tgt);
+      item.el.style.left = ((tmpProj.x * 0.5 + 0.5) * w).toFixed(1) + "px";
+      item.el.style.top = ((-tmpProj.y * 0.5 + 0.5) * h).toFixed(1) + "px";
+      if (item.hp !== tgt.hp) {
+        item.hp = tgt.hp;
+        item.name.textContent = tgt.name + " " + tgt.hp + "/" + tgt.maxHp;
+        item.fill.style.width = Math.round(tgt.hp / tgt.maxHp * 100) + "%";
+      }
+    }
+  }
+  for (const [tgt, item] of hpElements) {
+    if (!seen.has(tgt)) {
+      item.el.remove();
+      hpElements.delete(tgt);
+    }
   }
 }
 
@@ -468,7 +669,7 @@ document.querySelectorAll("[data-scale]").forEach((btn) => btn.addEventListener(
 }));
 document.querySelectorAll("[data-weather]").forEach((btn) => btn.addEventListener("click", () => setWeather(btn.dataset.weather)));
 const restartBtn = document.getElementById("btn-restart");
-if (restartBtn) restartBtn.addEventListener("click", () => resetMatch(0));
+if (restartBtn) restartBtn.addEventListener("click", () => startGame());
 
 const pitchInput = document.getElementById("ctrl-pitch");
 if (pitchInput) pitchInput.addEventListener("input", () => { camState.pitchDeg = Number(pitchInput.value); updateCameraImmediate(); syncUiValues(); });
@@ -485,10 +686,11 @@ if (verifyBtn) verifyBtn.addEventListener("click", () => {
 // --- Main Simulation Step ---
 function stepSimulation(dt, manualInput = null) {
   simTime += dt;
+  const touch = ui?.touchState;
   const input = manualInput || {
-    left: keys.has("KeyA") || keys.has("ArrowLeft"),
-    right: keys.has("KeyD") || keys.has("ArrowRight"),
-    reel: keys.has("KeyR"),
+    left: keys.has("KeyA") || keys.has("ArrowLeft") || Boolean(touch?.left),
+    right: keys.has("KeyD") || keys.has("ArrowRight") || Boolean(touch?.right),
+    reel: keys.has("KeyR") || Boolean(touch?.reel),
   };
 
   if (activeMode === "play") {
@@ -516,6 +718,17 @@ function stepSimulation(dt, manualInput = null) {
   }
 
   combat.update(dt, simTime, currentWeather, [playerShip, ...battle.enemies], islands.obstacles);
+  playerShip.tickEffects(dt, simTime, currentWeather);
+  for (const e of battle.enemies) e.tickEffects(dt, simTime, currentWeather);
+  if (showcaseBrig.group.visible) showcaseBrig.tickEffects(dt, simTime, currentWeather);
+  if (activeMode === "play" && !isEnded() && !inTitle) matchTime += dt;
+  shakeClock += dt;
+  shakeTrauma = Math.max(0, shakeTrauma - dt * 1.25);
+  if (pendingResult) {
+    pendingResultTime -= dt;
+    if (pendingResultTime <= 0) displayResultModal();
+  }
+  audio.update(currentWeather, dt, simTime);
 
   const bi = playerShip.boundaryIntensity;
   sea.uniforms.uBoundaryDark.value = bi;
@@ -531,6 +744,13 @@ function stepSimulation(dt, manualInput = null) {
   updateCameraImmediate();
   updateFloatingTexts(dt);
   updateLiveHud();
+  ui?.update(dt, input, {
+    fired: combat.state.stats.fired,
+    hooked: harpoon.state.status === "hooked",
+    portCd: playerShip.portCd,
+    stbdCd: playerShip.stbdCd,
+    harpoon: harpoon.state.status,
+  });
 }
 
 function renderFrame() {
@@ -540,9 +760,9 @@ function renderFrame() {
 let lastNow = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastNow) / 1000);
+  const dt = Math.max(0, Math.min(0.05, (now - lastNow) / 1000));
   lastNow = now;
-  if (!paused) stepSimulation(dt);
+  if (!paused && !helpOpen) stepSimulation(dt);
   renderFrame();
 }
 
@@ -570,14 +790,22 @@ const api = {
   setWeather,
   applyPreset,
   resetMatch,
-  setPaused(v) { paused = v; },
+  setPaused(v) { setPausedState(v, false); },
+  audio,
+  waterArt,
+  get ui() { return ui; },
+  startGame,
+  showTitle,
+  setHelp,
+  getMatchStats,
+  get viewState() { return { inTitle, helpOpen, paused, shakeTrauma, pendingResult: Boolean(pendingResult), simTime }; },
   setTime(t) { simTime = t; },
   setHudVisible(visible) {
     const hud = document.getElementById("r1-hud");
     if (hud) hud.classList.toggle("hidden", !visible);
   },
   setPlayHudVisible(visible) {
-    ["play-hud", "top-hud", "hp-layer", "float-layer"].forEach((id) => {
+    ["play-hud", "top-hud", "hp-layer", "float-layer", "utility-bar", "tutorial"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = visible ? "" : "none";
     });
@@ -603,12 +831,16 @@ const api = {
       showcaseBrig.voxReadyPromise,
       seabed.voxReadyPromise,
       combat.voxReadyPromise,
+      harpoon.effects.ready,
+      harpoon.voxReadyPromise,
+      waterArt.ready,
       ...battle.enemies.map((e) => e.voxReadyPromise),
     ]);
     return {
       playerVox: playerShip.voxLoaded,
       particlesVox: combat.voxParticlesLoaded,
       enemyVoxCount: battle.enemies.filter((e) => e.voxLoaded).length,
+        harpoonFx: harpoon.effects.loaded,
     };
   },
   runConsistencyTest(t = 12.345) {
@@ -620,8 +852,33 @@ window.__R1__ = api;
 window.__R2__ = api;
 window.__R3__ = api;
 window.__R4__ = api;
+window.__R5__ = api;
 
+ui = createGameUI({
+  start: startGame,
+  showTitle,
+  setHelp,
+  isHelp: () => helpOpen,
+  isTitle: () => inTitle,
+  isPlay: () => activeMode === "play",
+  canPlay,
+  togglePause,
+  resume: () => setPausedState(false),
+  changeSail(delta) { playerShip.setSailLevel(playerShip.sailLevel + delta); },
+  touchAction(action) {
+    if (action === "port") combat.fireBroadside(playerShip, -1);
+    else if (action === "stbd") combat.fireBroadside(playerShip, +1);
+    else if (action === "harpoon") autoHarpoon();
+    else if (action === "release") harpoon.release(false);
+    else if (action === "stop") playerShip.setSailLevel(playerShip.sailLevel === 0 ? 1 : 0);
+  },
+  onTouchEnabled() {
+    pixelPass.setPixelScale(4, Math.max(1, window.innerWidth), Math.max(1, window.innerHeight));
+    syncUiValues();
+  },
+});
+document.getElementById("r1-hud").classList.add("hidden");
 handleResize();
-applyPreset("play");
+showTitle();
 renderFrame();
 requestAnimationFrame(animate);

@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { loadVoxGeometry } from "./voxLoader.js";
+import { audio } from "./audio.js";
+import { buildVoxelGeometry } from "./voxLoader.js";
+import { createInstancedParticles } from "./particles.js";
 import { sampleWaveAtWorld } from "./waves.js";
 import { CANNON_CFG } from "./balance.js";
 
@@ -44,42 +46,14 @@ export function createCombatSystem(scene, callbacks = {}) {
 
   let voxParticlesLoaded = false;
 
-  const voxReadyPromise = (async () => {
-    try {
-      const [
-        cBall,
-        sm0, sm1, sm2, sm3,
-        sp0, sp1, sp2,
-        ex0, ex1, ex2, ex3, ex4,
-        deb,
-      ] = await Promise.all([
-        loadVoxGeometry("./assets/vox/particles/particle_cannonball.vox", { voxelSize: 0.08 }),
-        loadVoxGeometry("./assets/vox/particles/particle_smoke_0.vox", { voxelSize: 0.14 }),
-        loadVoxGeometry("./assets/vox/particles/particle_smoke_1.vox", { voxelSize: 0.15 }),
-        loadVoxGeometry("./assets/vox/particles/particle_smoke_2.vox", { voxelSize: 0.16 }),
-        loadVoxGeometry("./assets/vox/particles/particle_smoke_3.vox", { voxelSize: 0.16 }),
-        loadVoxGeometry("./assets/vox/particles/particle_splash_0.vox", { voxelSize: 0.15 }),
-        loadVoxGeometry("./assets/vox/particles/particle_splash_1.vox", { voxelSize: 0.16 }),
-        loadVoxGeometry("./assets/vox/particles/particle_splash_2.vox", { voxelSize: 0.16 }),
-        loadVoxGeometry("./assets/vox/particles/particle_explosion_0.vox", { voxelSize: 0.15 }),
-        loadVoxGeometry("./assets/vox/particles/particle_explosion_1.vox", { voxelSize: 0.16 }),
-        loadVoxGeometry("./assets/vox/particles/particle_explosion_2.vox", { voxelSize: 0.16 }),
-        loadVoxGeometry("./assets/vox/particles/particle_explosion_3.vox", { voxelSize: 0.15 }),
-        loadVoxGeometry("./assets/vox/particles/particle_explosion_4.vox", { voxelSize: 0.14 }),
-        loadVoxGeometry("./assets/vox/particles/particle_debris.vox", { voxelSize: 0.11 }),
-      ]);
-      ballGeom = cBall;
-      smokeGeoms = [sm0, sm1, sm2, sm3];
-      splashGeoms = [sp0, sp1, sp2];
-      explosionGeoms = [ex0, ex1, ex2, ex3, ex4];
-      debrisGeom = deb;
+  const particles = createInstancedParticles(scene);
+  const voxReadyPromise = particles.ready.then(() => {
+    if (particles.cannonball) {
+      ballGeom = particles.cannonball;
       voxParticlesLoaded = true;
-      return true;
-    } catch (err) {
-      console.warn("[combat] .vox particle load fallback:", err.message);
-      return false;
     }
-  })();
+    return particles.loadedCount === 14;
+  });
 
   const trailMat = new THREE.LineBasicMaterial({ color: 0xe6f8ff, transparent: true, opacity: 0.72 });
   const enemyTrailMat = new THREE.LineBasicMaterial({ color: 0xffd2a6, transparent: true, opacity: 0.65 });
@@ -95,6 +69,7 @@ export function createCombatSystem(scene, callbacks = {}) {
       blocked: 0,
       splashed: 0,
       lastEvent: "",
+        totalBlocked: 0,
     },
   };
 
@@ -124,6 +99,8 @@ export function createCombatSystem(scene, callbacks = {}) {
   }
 
   function spawnSplashBurst(x, y, z, isWaveBlock = false) {
+    audio.play(isWaveBlock ? "blocked" : "splash");
+    if (particles.splash(x, y, z, isWaveBlock)) return;
     // R4: Dramatic tall luminous splash column when a wave swallows a cannonball
     const scale = isWaveBlock ? 2.05 : 0.95;
     spawnFx({
@@ -154,6 +131,7 @@ export function createCombatSystem(scene, callbacks = {}) {
   }
 
   function spawnHitExplosion(x, y, z, scale = 1.35) {
+    if (particles.explosion(x, y, z, Math.min(1.1, Math.max(0.8, scale / 1.35)))) return;
     spawnFx({
       kind: "explosion",
       x, y: y + 0.4, z,
@@ -190,9 +168,16 @@ export function createCombatSystem(scene, callbacks = {}) {
     const dirZ = -sinH * side;
 
     const frac = totalGuns > 1 ? (gunIndex / (totalGuns - 1)) - 0.5 : 0;
-    const hullSpan = 5.6 * (scfg.foamScale ?? 1.0);
-    const alongOff = frac * hullSpan;
-    const beamOff = 1.6 * (scfg.foamScale ?? 1.0);
+    const art = ship.hullMesh?.geometry.userData.art;
+    let hullSpan = 5.6 * (scfg.foamScale ?? 1.0);
+    let beamOff = 1.6 * (scfg.foamScale ?? 1.0);
+    let gunCenter = 0;
+    if (art?.hull_bounds_vox) {
+      hullSpan = art.hull_length_vox * art.voxelSize * 0.62;
+      beamOff = art.hull_beam_vox * art.voxelSize * 0.5 + 0.25;
+      gunCenter = ((art.hull_bounds_vox.min[0] + art.hull_bounds_vox.max_exclusive[0]) * 0.5 - art.origin_vox[0]) * art.voxelSize;
+    }
+    const alongOff = frac * hullSpan + gunCenter;
 
     const mx = ship.x + fwdX * alongOff + dirX * beamOff;
     const mz = ship.z + fwdZ * alongOff + dirZ * beamOff;
@@ -209,18 +194,21 @@ export function createCombatSystem(scene, callbacks = {}) {
     const fdz = dirX * sn + dirZ * cs;
 
     // Fluffy bright white muzzle smoke puffs
-    spawnFx({
-      kind: "smoke",
-      x: mx + fdx * 0.55,
-      y: my + 0.2,
-      z: mz + fdz * 0.55,
-      vx: fdx * 3.0 + ship.vx * 0.22,
-      vy: 1.8 + Math.random() * 0.9,
-      vz: fdz * 3.0 + ship.vz * 0.22,
-      gravity: -0.45,
-      maxLife: 0.65 + Math.random() * 0.25,
-      scale: 1.15 + Math.random() * 0.4,
-    });
+    if (!particles.smoke(mx + fdx * 0.55, my + 0.2, mz + fdz * 0.55, fdx, fdz, ship.vx, ship.vz)) {
+      spawnFx({
+        kind: "smoke",
+        x: mx + fdx * 0.55,
+        y: my + 0.2,
+        z: mz + fdz * 0.55,
+        vx: fdx * 3.0 + ship.vx * 0.22,
+        vy: 1.8 + Math.random() * 0.9,
+        vz: fdz * 3.0 + ship.vz * 0.22,
+        gravity: -0.45,
+        maxLife: 0.65 + Math.random() * 0.25,
+        scale: 1.15 + Math.random() * 0.4,
+      });
+
+    }
 
     const mesh = new THREE.Mesh(ballGeom, voxParticlesLoaded ? ballMat : fallbackBallMat);
     mesh.position.set(mx, my, mz);
@@ -270,6 +258,8 @@ export function createCombatSystem(scene, callbacks = {}) {
     if (side < 0) ship.portCd = reload;
     else ship.stbdCd = reload;
 
+    audio.play("cannon", ship.team === "player" ? 1.0 : 0.55);
+    callbacks.onFeedback?.(ship.team === "player" ? 0.30 : 0.03);
     for (let i = 0; i < guns; i++) {
       pendingShots.push({
         ship,
@@ -299,7 +289,7 @@ export function createCombatSystem(scene, callbacks = {}) {
       pendingShots[i].delay -= dt;
       if (pendingShots[i].delay <= 0) {
         const s = pendingShots[i];
-        fireSingleGun(s.ship, s.side, s.gunIndex, s.totalGuns, weather, t);
+        if (!s.ship.sinking && !s.ship.dead) fireSingleGun(s.ship, s.side, s.gunIndex, s.totalGuns, weather, t);
         pendingShots.splice(i, 1);
       }
     }
@@ -329,6 +319,8 @@ export function createCombatSystem(scene, callbacks = {}) {
           if (d <= tgt.radius + CANNON_CFG.ballRadius + 0.5 && b.y <= tgt.group.position.y + 5.5 && b.y >= tgt.group.position.y - 1.5) {
             tgt.takeDamage(b.damage);
             spawnHitExplosion(b.x, b.y, b.z);
+            audio.play("hit", tgt.team === "player" ? 1.0 : 0.8);
+            callbacks.onFeedback?.(tgt.team === "player" ? 0.65 : 0.30);
             if (b.team === "player") {
               state.stats.hits++;
               state.stats.lastEvent = `命中 ${tgt.name} (-${b.damage})`;
@@ -361,6 +353,7 @@ export function createCombatSystem(scene, callbacks = {}) {
           const blockH = w.swellY * weather.blockScale;
           if (w.swellY > 0.0 && b.y <= blockH) {
             spawnSplashBurst(b.x, Math.max(w.y, b.y), b.z, true);
+            state.stats.totalBlocked++;
             if (b.team === "player") {
               state.stats.blocked++;
               state.stats.lastEvent = "巨浪吞弹！";
@@ -391,6 +384,11 @@ export function createCombatSystem(scene, callbacks = {}) {
 
       if (!removed) {
         b.mesh.position.set(b.x, b.y, b.z);
+        b.trailClock = (b.trailClock || 0) + dt;
+        if (b.trailClock >= 0.05) {
+          b.trailClock = 0;
+          particles.trail(b.x, b.y, b.z);
+        }
         const tp = b.trailPos;
         for (let k = b.trailMax - 1; k > 0; k--) {
           tp[k * 3] = tp[(k - 1) * 3];
@@ -401,6 +399,8 @@ export function createCombatSystem(scene, callbacks = {}) {
         b.trailGeom.attributes.position.needsUpdate = true;
       }
     }
+
+    particles.update(dt);
 
     // Update voxel FX
     for (let i = fxList.length - 1; i >= 0; i--) {
@@ -436,7 +436,8 @@ export function createCombatSystem(scene, callbacks = {}) {
 
   return {
     voxReadyPromise,
-    get voxParticlesLoaded() { return voxParticlesLoaded; },
+    get voxParticlesLoaded() { return voxParticlesLoaded && particles.loadedCount === 14; },
+    particles,
     state,
     balls,
     fxList,
@@ -445,6 +446,7 @@ export function createCombatSystem(scene, callbacks = {}) {
     spawnSplashBurst,
     update,
     reset() {
+      particles.clear();
       pendingShots.length = 0;
       while (balls.length) removeBall(balls.length - 1);
       while (fxList.length) {
@@ -455,6 +457,7 @@ export function createCombatSystem(scene, callbacks = {}) {
       state.stats.hits = 0;
       state.stats.blocked = 0;
       state.stats.splashed = 0;
+      state.stats.totalBlocked = 0;
       state.stats.lastEvent = "";
     },
   };

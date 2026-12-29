@@ -84,6 +84,21 @@ export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) 
 }
 
 const voxCache = new Map();
+const manifestPromise = fetch("./assets/vox3d.json", { cache: "no-cache" })
+  .then((r) => r.ok ? r.json() : null)
+  .catch(() => null);
+
+async function getVoxMetadata(url) {
+  const manifest = await manifestPromise;
+  if (!manifest) return null;
+  const clean = url.replace(/^\.\//, "").replace(/^assets\//, "");
+  for (const category of ["ships", "seabed", "particles", "props"]) {
+    for (const entry of Object.values(manifest[category] || {})) {
+      if (entry.file === clean) return { entry, scale: manifest.units?.voxel_to_three || 0.16 };
+    }
+  }
+  return null;
+}
 
 /**
  * Load a MagicaVoxel (.vox) file and return a cached BufferGeometry (vertex-colored, face-culled).
@@ -95,13 +110,13 @@ const voxCache = new Map();
  *   yPivotOffset: extra vertical pivot offset in voxel units (e.g. keel depth below waterline)
  */
 export async function loadVoxGeometry(url, options = {}) {
-  const { voxelSize = 0.12, axisMode = "prop", yPivotOffset = 0 } = options;
+  let { voxelSize = 0.12, axisMode = "prop", yPivotOffset = 0 } = options;
   const cacheKey = `${url}|${voxelSize}|${axisMode}|${yPivotOffset}`;
   if (voxCache.has(cacheKey)) {
     return voxCache.get(cacheKey);
   }
 
-  const resp = await fetch(url);
+  const resp = await fetch(url, { cache: "no-cache" });
   if (!resp.ok) {
     throw new Error(`Failed to load .vox from ${url}: HTTP ${resp.status}`);
   }
@@ -163,6 +178,12 @@ export async function loadVoxGeometry(url, options = {}) {
 
   const [sx, sy, sz] = size;
   let voxels;
+  const meta = await getVoxMetadata(url);
+  const entry = meta?.entry;
+  const useMeta = Boolean(entry && Array.isArray(entry.origin_vox) &&
+    Array.isArray(entry.size_xyz) && entry.size_xyz.every((v, i) => v === size[i]));
+  if (meta) voxelSize = entry.voxel_to_three || meta.scale;
+  const o = useMeta ? entry.origin_vox : null;
   let pivot;
 
   if (axisMode === "ship") {
@@ -173,7 +194,7 @@ export async function loadVoxGeometry(url, options = {}) {
       z: sx - 1 - v.vx,
       color: palette[v.ci],
     }));
-    pivot = [sy * 0.5, yPivotOffset, sx * 0.5];
+    pivot = o ? [o[1], o[2], sx - o[0]] : [sy * 0.5, meta && url.includes('/ships/') ? 3 : yPivotOffset, sx * 0.5];
   } else {
     voxels = raw.map((v) => ({
       x: v.vx,
@@ -181,10 +202,12 @@ export async function loadVoxGeometry(url, options = {}) {
       z: v.vy,
       color: palette[v.ci],
     }));
-    pivot = [sx * 0.5, yPivotOffset, sy * 0.5];
+    pivot = o ? [o[0], o[2], o[1]] : [sx * 0.5, yPivotOffset, sy * 0.5];
   }
 
   const geom = buildVoxelGeometry(voxels, voxelSize, pivot);
+  geom.userData.sharedVox = true;
+  if (useMeta) geom.userData.art = { ...entry, voxelSize };
   voxCache.set(cacheKey, geom);
   return geom;
 }

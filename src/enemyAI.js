@@ -1,4 +1,6 @@
+import { hullContact } from "./hullCollision.js";
 import { createVoxelShip } from "./ship.js";
+import { audio } from "./audio.js";
 import { WORLD_SCALE } from "./waves.js";
 import {
   MAP_HALF,
@@ -27,6 +29,7 @@ export function createBattleManager(scene, combat, callbacks = {}) {
     totalSunk: 0,
     impactEvents: 0,
     lastImpactDamage: 0,
+    harpoonKills: 0,
   };
 
   function clearEnemies() {
@@ -90,12 +93,15 @@ export function createBattleManager(scene, combat, callbacks = {}) {
     const energy = 0.5 * mEff * vRelPx * vRelPx;
     const baseDmg = COLLISION_CFG.damageK * (energy / COLLISION_CFG.energyDiv);
 
+    const harpoonImpact = Boolean(shipA.isDragged || (shipB && shipB.isDragged));
     const dealTo = (s) => {
+      if (s.sinking || s.dead) return 0;
       let mult = 1.0;
       if (s.isDragged) mult *= COLLISION_CFG.draggedMult;
       if (s.team === "player") mult *= COLLISION_CFG.playerTakenMult;
       const dmg = Math.max(1, Math.round(baseDmg * mult));
       s.takeDamage(dmg);
+      if (harpoonImpact && s.team === "enemy" && s.sinking) state.harpoonKills++;
       if (callbacks.onFloatingText) {
         callbacks.onFloatingText(`撞击 -${dmg}`, s.x, s.group.position.y + 3.0, s.z, s.team === "player" ? "#ff6b6b" : "#ffae42");
       }
@@ -105,6 +111,8 @@ export function createBattleManager(scene, combat, callbacks = {}) {
     const dA = dealTo(shipA);
     const dB = shipB ? dealTo(shipB) : 0;
     combat.spawnHitExplosion(hitX, hitY, hitZ, 1.45);
+    audio.play("impact");
+    callbacks.onFeedback?.(0.7);
     state.impactEvents++;
     state.lastImpactDamage = Math.max(dA, dB);
     return state.lastImpactDamage;
@@ -203,14 +211,9 @@ export function createBattleManager(scene, combat, callbacks = {}) {
         const b = allShips[j];
         if (b.sinking || b.dead || !b.group.visible) continue;
 
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const dist = Math.hypot(dx, dz);
-        const minDist = a.radius + b.radius;
-        if (dist < minDist && dist > 1e-4) {
-          const nx = dx / dist;
-          const nz = dz / dist;
-          const overlap = minDist - dist;
+        const contact = hullContact(a, b);
+        if (contact.overlap > 0) {
+          const { nx, nz, overlap } = contact;
           const invA = 1 / a.mass;
           const invB = 1 / b.mass;
           const invSum = invA + invB;
@@ -250,6 +253,9 @@ export function createBattleManager(scene, combat, callbacks = {}) {
     }
 
     if (state.status === "victory" || state.status === "defeat") {
+      for (const e of enemies) {
+        if (e.sinking && !e.dead) e.stepPhysics(dt, { left: false, right: false }, obstacles, t, weather);
+      }
       return;
     }
 
