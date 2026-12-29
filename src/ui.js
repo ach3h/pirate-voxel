@@ -31,9 +31,9 @@ export function createGameUI(actions) {
   '</div>' +
   '<div id="help-modal" class="screen hidden"><div class="menu-card"><h2>操作指南</h2><div class="help-controls"></div>' +
     '<p class="help-note">鱼叉可以钩住敌船或岛礁。松开船与目标之间的拉力会让锁链松弛；按住收链可拖动敌船，横向航行可借力绕甩。将敌船拖向另一艘船或岛礁，撞击速度越高，伤害越大。</p>' +
-    '<div class="menu-actions"><button id="btn-help-close" class="primary">返回</button><button id="btn-settings">画面设置</button><button id="btn-help-replay">重看新手引导</button></div>' +
+    '<label class="camera-setting"><input type="checkbox" class="camera-wave-toggle"> 镜头随海浪起伏</label><div class="menu-actions"><button id="btn-help-close" class="primary">返回</button><button id="btn-settings">画面设置</button><button id="btn-help-replay">重看新手引导</button></div>' +
   '</div></div>' +
-  '<div id="pause-modal" class="screen hidden"><div class="menu-card pause-card"><h2>已暂停</h2><div class="menu-actions column"><button id="btn-resume" class="primary">继续航行</button><button id="btn-pause-restart">重新开始</button><button id="btn-pause-title">返回标题页</button></div></div></div>' +
+  '<div id="pause-modal" class="screen hidden"><div class="menu-card pause-card"><h2>已暂停</h2><label class="camera-setting"><input type="checkbox" class="camera-wave-toggle"> 镜头随海浪起伏</label><div class="menu-actions column"><button id="btn-resume" class="primary">继续航行</button><button id="btn-pause-restart">重新开始</button><button id="btn-pause-title">返回标题页</button></div></div></div>' +
   '<div id="touch-controls" class="hidden">' +
     '<div class="joy-wrap"><div id="joystick" aria-label="虚拟摇杆"><div id="joy-knob"></div></div><span>左右转向 · 上下调帆</span></div>' +
     '<div class="touch-buttons">' +
@@ -98,6 +98,14 @@ export function createGameUI(actions) {
   $("btn-help-replay").addEventListener("click", () => {
     actions.setHelp(false);
     resetTutorial();
+  });
+
+  root.querySelectorAll(".camera-wave-toggle").forEach((input) => {
+    input.checked = actions.getCameraWave();
+    input.addEventListener("change", () => {
+      actions.setCameraWave(input.checked);
+      root.querySelectorAll(".camera-wave-toggle").forEach((other) => { other.checked = input.checked; });
+    });
   });
   $("btn-mute").addEventListener("click", () => audio.toggle());
   $("btn-pause").addEventListener("click", actions.togglePause);

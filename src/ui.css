@@ -127,3 +127,6 @@ body.touch-playing #tutorial{top:145px;}
  body.touch-playing #play-hud .hud-stats{grid-template-columns:repeat(4,auto);justify-content:space-between;width:100%;}
  body.touch-playing #tutorial{top:180px;left:8px;max-width:calc(100vw - 16px);}
 }
+
+.camera-setting{display:flex;align-items:center;justify-content:center;gap:8px;margin:16px 0;font-size:14px;cursor:pointer;}
+.camera-setting input{width:17px;height:17px;accent-color:#39c6c1;}

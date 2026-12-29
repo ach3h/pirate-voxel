@@ -74,6 +74,16 @@ const camState = {
   lookAheadFactor: 0.28,
 };
 
+let cameraWaveEnabled = true;
+try { cameraWaveEnabled = localStorage.getItem("pirate-voxel-camera-wave") !== "off"; } catch (_) {}
+let waveCameraOffset = 0;
+
+function setCameraWaveEnabled(enabled) {
+  cameraWaveEnabled = Boolean(enabled);
+  try { localStorage.setItem("pirate-voxel-camera-wave", cameraWaveEnabled ? "on" : "off"); } catch (_) {}
+  if (typeof playerShip !== "undefined") updateCameraImmediate();
+}
+
 function updateCameraImmediate() {
   const pitchRad = THREE.MathUtils.degToRad(camState.pitchDeg);
   const dy = Math.sin(pitchRad) * camState.distance;
@@ -86,7 +96,7 @@ function updateCameraImmediate() {
   camera.fov = fov;
   const amount = shakeTrauma * shakeTrauma * 0.65;
   const ox = Math.sin(shakeClock * 71.0) * amount;
-  const oy = Math.cos(shakeClock * 89.0) * amount * 0.65;
+  const oy = Math.cos(shakeClock * 89.0) * amount * 0.65 + (cameraWaveEnabled ? waveCameraOffset : 0);
   camera.position.set(camState.targetX + ox, dy + oy, camState.targetZ + dz);
   camera.lookAt(camState.targetX + ox, oy, camState.targetZ);
   camera.updateProjectionMatrix();
@@ -292,6 +302,7 @@ function resetMatch(startWave = 0) {
   battle.state.lastImpactDamage = 0;
   matchTime = 0;
   shakeTrauma = 0;
+  waveCameraOffset = 0;
   for (const f of floatingTexts) f.el.remove();
   floatingTexts.length = 0;
   keys.clear();
@@ -722,6 +733,16 @@ function stepSimulation(dt, manualInput = null) {
   for (const e of battle.enemies) e.tickEffects(dt, simTime, currentWeather);
   if (showcaseBrig.group.visible) showcaseBrig.tickEffects(dt, simTime, currentWeather);
   if (activeMode === "play" && !isEnded() && !inTitle) matchTime += dt;
+  const ct = playerShip.attitude.crossingT;
+  let waveTarget = 0;
+  if (ct >= 0 && ct < 1.85 && !playerShip.sinking) {
+    waveTarget = 0.30 * Math.sin(Math.PI * ct / 1.85);
+  }
+  if (!inTitle && activeMode === "play" && currentWeather.id === "storm" && !playerShip.sinking) {
+    waveTarget += 0.10 * Math.sin(simTime * 4.1) + 0.055 * Math.sin(simTime * 6.7 + 1.2);
+  }
+  if (inTitle || activeMode !== "play") waveTarget = 0;
+  waveCameraOffset += (waveTarget - waveCameraOffset) * (1 - Math.exp(-dt * 10));
   shakeClock += dt;
   shakeTrauma = Math.max(0, shakeTrauma - dt * 1.25);
   if (pendingResult) {
@@ -793,6 +814,8 @@ const api = {
   setPaused(v) { setPausedState(v, false); },
   audio,
   waterArt,
+  setCameraWaveEnabled,
+  get cameraWave() { return { enabled: cameraWaveEnabled, offset: cameraWaveEnabled ? waveCameraOffset : 0, cameraY: camera.position.y }; },
   get ui() { return ui; },
   startGame,
   showTitle,
@@ -856,6 +879,8 @@ window.__R5__ = api;
 
 ui = createGameUI({
   start: startGame,
+  getCameraWave: () => cameraWaveEnabled,
+  setCameraWave: setCameraWaveEnabled,
   showTitle,
   setHelp,
   isHelp: () => helpOpen,

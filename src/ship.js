@@ -557,11 +557,23 @@ function installHitFlash(mesh) {
   const mat = mesh.material;
   const flash = { value: 0 };
   const fill = { value: 0.82 };
+  const mastSway = { value: 0 };
+  mat.userData.mastSway = mastSway;
   mat.userData.hitFlash = flash;
   mat.userData.shipFill = fill;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uHitFlash = flash;
     shader.uniforms.uShipFill = fill;
+    shader.uniforms.uMastSway = mastSway;
+    shader.vertexShader = "uniform float uMastSway;\n" + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n" +
+      "float mastWeight = smoothstep(1.0, 3.5, transformed.y);\n" +
+      "float mastAngle = uMastSway * mastWeight;\n" +
+      "float mastC = cos(mastAngle), mastS = sin(mastAngle);\n" +
+      "transformed.xy = vec2(mastC * transformed.x - mastS * (transformed.y - 1.0), 1.0 + mastS * transformed.x + mastC * (transformed.y - 1.0)) * mastWeight + transformed.xy * (1.0 - mastWeight);\n"
+    );
     shader.fragmentShader = "uniform float uHitFlash;\nuniform float uShipFill;\n" + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
@@ -663,6 +675,12 @@ export function createVoxelShip(scene, options = {}) {
   const wake = enableWake ? createDynamicWake(scene, foamScale) : null;
   const splash = enableSplash ? createSplashPool(scene) : null;
 
+  const attitude = {
+    initialized: false, lastT: 0, pitch: 0, roll: 0, pitchV: 0, rollV: 0,
+    lastTheta: 0, lastX: 0, lastZ: 0,
+    crossingT: -1, cooldown: 0, crossings: 0, plunges: 0,
+    speedScale: 1, lift: 0,
+  };
   let voxLoaded = false;
   let artDimensionsApplied = false;
   let disposed = false;
@@ -772,6 +790,7 @@ export function createVoxelShip(scene, options = {}) {
     boundaryWarning: false,
     collisionCount: 0,
     sprayAccum: 0,
+    get attitude() { return attitude; },
     isDragged: false,
 
     setSailLevel(lvl) {
@@ -818,6 +837,12 @@ export function createVoxelShip(scene, options = {}) {
       this.sinkTimer = 0;
       if (hullMesh.material.userData.hitFlash) hullMesh.material.userData.hitFlash.value = 0;
       hullMesh.rotation.set(0, 0, 0);
+      hullMesh.scale.setScalar(1);
+      if (hullMesh.material.userData.mastSway) hullMesh.material.userData.mastSway.value = 0;
+      Object.assign(attitude, {
+        initialized: false, pitch: 0, roll: 0, pitchV: 0, rollV: 0,
+        crossingT: -1, cooldown: 0, crossings: 0, plunges: 0, speedScale: 1, lift: 0,
+      });
       bubbles?.clear();
       if (wake) wake.mesh.visible = true;
     },
@@ -884,7 +909,7 @@ export function createVoxelShip(scene, options = {}) {
       const b = this.updateBuoyancy(t, weather);
       const slopeFwd = b.slopeFwd;
       const surfMod = Math.max(-0.22, Math.min(0.26, -slopeFwd * 0.95));
-      this.surfFactor = 1.0 + surfMod;
+      this.surfFactor = attitude.crossingT >= 0 ? attitude.speedScale : 1.0 + surfMod * 0.45;
       this.surfState = surfMod > 0.06 ? "顺浪加速" : (surfMod < -0.06 ? "爬浪阻力" : "平稳");
 
       let vFwd = this.vx * fwdX + this.vz * fwdZ;
@@ -1019,28 +1044,173 @@ export function createVoxelShip(scene, options = {}) {
 
       const avgY = (bow.y + stern.y + stbd.y + port.y + center.y * 2.0) / 6.0;
       const slopeFwd = (bow.y - stern.y) / (halfLen * 2.0);
-      const pitch = Math.atan(slopeFwd) * 0.88;
       const heel = -this.rudder * Math.min(1, this.speed / 22) * 0.14;
       const sinkProgress = this.sinking ? Math.min(1.0, this.sinkTimer / 3.0) : 0;
       const sinkDrop = sinkProgress * sinkProgress * 6.5 + sinkProgress * 0.6;
       const tilt = THREE.MathUtils.smoothstep(sinkProgress, 0.0, 0.55);
-      const roll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 0.88 + heel + tilt * 0.78;
+      const deg = THREE.MathUtils.DEG2RAD;
+      const weatherAmount = THREE.MathUtils.clamp((ampScale - 1.0) / 0.55, 0.0, 1.0);
+      const limit = THREE.MathUtils.lerp(10.0, 18.0, weatherAmount) * deg;
+      const soft = (v, l) => l * Math.tanh(v / l);
+
+      const theta = center.primaryTheta;
+      const rawDt = t - attitude.lastT;
+      const moved = Math.hypot(this.x - attitude.lastX, this.z - attitude.lastZ);
+      const reset = !attitude.initialized || rawDt < 0 || rawDt > 1.0 || moved > 20.0;
+      const dt = reset ? 0 : rawDt;
+
+      let basePitch = Math.atan(slopeFwd) * 1.6;
+      let baseRoll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 1.6 + heel;
+
+      if (!reset && dt > 0 && !this.sinking) {
+        attitude.cooldown = Math.max(0, attitude.cooldown - dt);
+        let delta = theta - attitude.lastTheta;
+        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        const phase = Math.atan2(Math.sin(theta), Math.cos(theta));
+        const distanceToCrest = delta < 0
+          ? (phase >= 0 ? phase : phase + Math.PI * 2)
+          : (phase <= 0 ? -phase : phase + Math.PI * 2);
+        if (attitude.cooldown <= 0 && attitude.crossingT < 0 &&
+            Math.abs(delta) > 1e-6 && Math.abs(delta) < 1.5 && distanceToCrest < 0.65) {
+          attitude.crossingT = 0;
+          attitude.crossings++;
+          attitude.cooldown = 3.0;
+          attitude.plunged = false;
+        }
+      }
+
+      let crestPitch = 0;
+      let crestWeight = 0;
+      attitude.speedScale = 1;
+      if (!reset && attitude.crossingT >= 0) {
+        attitude.crossingT += dt;
+      } else if (reset) {
+        attitude.crossingT = -1;
+      }
+      const ct = attitude.crossingT;
+      if (ct >= 0) {
+        const liftAngle = THREE.MathUtils.lerp(15.0, 17.0, weatherAmount) * deg;
+        const smooth = (v) => { const q = THREE.MathUtils.clamp(v, 0, 1); return q * q * (3 - 2 * q); };
+        if (ct < 0.55) {
+          crestWeight = smooth(ct / 0.35);
+          crestPitch = liftAngle;
+          attitude.speedScale = 1 - 0.20 * smooth(ct / 0.4);
+        } else if (ct < 1.15) {
+          const q = smooth((ct - 0.55) / 0.40);
+          crestWeight = 1;
+          crestPitch = THREE.MathUtils.lerp(liftAngle, -Math.min(limit, 12 * deg), q);
+          attitude.speedScale = THREE.MathUtils.lerp(0.80, 1.16, q);
+          if (ct >= 0.73 && !attitude.plunged) {
+            attitude.plunged = true;
+            attitude.plunges++;
+            const art = hullMesh.geometry.userData.art;
+            const bowDistance = art?.hull_bounds_vox
+              ? (art.hull_bounds_vox.max_exclusive[0] - art.origin_vox[0]) * art.voxelSize
+              : halfLen;
+            if (splash && !this.sinking) {
+              for (let i = 0; i < 36; i++) {
+                const side = i % 2 === 0 ? -1 : 1;
+                const spread = 2.0 + Math.random() * 4.5;
+                const forward = Math.random() * 3.0;
+                splash.spawn(
+                  this.x + fwdX * bowDistance + rightX * side * 1.1,
+                  bow.y + 0.3,
+                  this.z + fwdZ * bowDistance + rightZ * side * 1.1,
+                  rightX * side * spread + fwdX * forward + this.vx * 0.15,
+                  6.0 + Math.random() * 6.0,
+                  rightZ * side * spread + fwdZ * forward + this.vz * 0.15,
+                  1.3 + Math.random() * 1.3,
+                  0.75 + Math.random() * 0.45
+                );
+              }
+              if (this.team === "player") audio.play("splash", 0.55);
+            }
+          }
+        } else if (ct < 1.85) {
+          const q = smooth((ct - 1.15) / 0.70);
+          crestWeight = 1 - q;
+          crestPitch = -Math.min(limit, 12 * deg);
+          attitude.speedScale = THREE.MathUtils.lerp(1.16, 1.0, q);
+        } else {
+          attitude.crossingT = -1;
+        }
+      }
+      if (this.sinking) {
+        crestWeight = 0;
+        crestPitch = 0;
+        attitude.speedScale = 1;
+      }
+
+      const normalPitch = soft(basePitch, limit);
+      const targetPitch = THREE.MathUtils.lerp(normalPitch, crestPitch, crestWeight);
+      const targetRoll = soft(baseRoll, limit);
+      if (reset) {
+        attitude.pitch = targetPitch;
+        attitude.roll = targetRoll;
+        attitude.pitchV = attitude.rollV = 0;
+        attitude.initialized = true;
+      } else if (dt > 0) {
+        const omega = Math.PI * 2 * 1.2;
+        const damping = 0.5;
+        const steps = Math.ceil(dt / (1 / 120));
+        const h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          attitude.pitchV += (omega * omega * (targetPitch - attitude.pitch) - 2 * damping * omega * attitude.pitchV) * h;
+          attitude.rollV += (omega * omega * (targetRoll - attitude.roll) - 2 * damping * omega * attitude.rollV) * h;
+          attitude.pitch += attitude.pitchV * h;
+          attitude.roll += attitude.rollV * h;
+        }
+      }
+      attitude.lastT = t;
+      attitude.lastTheta = theta;
+      attitude.lastX = this.x;
+      attitude.lastZ = this.z;
+
+      // Smooth limiting preserves spring overshoot without hard clipping.
+      const knee = (v, l) => {
+        const abs = Math.abs(v), start = l * 0.8;
+        if (abs <= start) return v;
+        return Math.sign(v) * (start + (l - start) * Math.tanh((abs - start) / (l - start)));
+      };
+      const crossingLimit = attitude.crossingT >= 0 ? 20 * deg : limit;
+      if (reset) attitude.pitchLimit = crossingLimit;
+      else if (dt > 0) {
+        attitude.pitchLimit = attitude.pitchLimit ?? limit;
+        // Raise the allowed range only when needed, and recover gradually afterwards.
+        const desired = attitude.crossingT >= 0
+          ? Math.max(limit, Math.min(20 * deg, Math.max(limit, Math.abs(crestPitch) * crestWeight + 3 * deg)))
+          : limit;
+        const rate = desired > attitude.pitchLimit ? 30 : 8;
+        attitude.pitchLimit += (desired - attitude.pitchLimit) * (1 - Math.exp(-rate * dt));
+      }
+      const pitchLimit = attitude.pitchLimit ?? limit;
+      const pitch = knee(attitude.pitch, attitude.pitch >= 0 ? pitchLimit : Math.max(limit, Math.min(pitchLimit, limit + 2 * deg)));
+      const roll = knee(attitude.roll, limit);
 
       group.position.set(this.x, avgY + 0.12 - sinkDrop, this.z);
       group.rotation.order = "YXZ";
       group.rotation.y = this.heading;
       group.rotation.x = pitch - tilt * 0.38;
-      group.rotation.z = roll;
+      group.rotation.z = roll + tilt * 0.78;
+
+      const lift = THREE.MathUtils.smoothstep(avgY, -1.0, 3.2 * ampScale);
+      attitude.lift = lift;
+      hullMesh.scale.setScalar(this.sinking ? 1 : 1 + 0.03 * lift);
+      if (hullMesh.material.userData.mastSway) {
+        hullMesh.material.userData.mastSway.value = roll * 0.30;
+      }
 
       waterlineFoam.uniforms.uTime.value = t;
       waterlineFoam.uniforms.uSpeed.value = this.speed;
       waterlineFoam.mesh.visible = group.visible && !this.sinking;
 
-      const sx = this.x + 1.15;
-      const sz = this.z + 0.85;
+      const shadowHeight = Math.max(0.0, avgY + 2.0);
+      const sx = this.x + 0.65 + shadowHeight * 0.48;
+      const sz = this.z + 0.45 + shadowHeight * 0.34;
       const bedY = getSeabedY(sx, sz);
       const waterDepth = Math.max(0.2, avgY - bedY);
-      const shadowAlpha = Math.max(0.0, 0.42 * (1.0 - Math.min(1.0, (waterDepth - 1.4) / 4.2)));
+      const depthVisibility = 1.0 - 0.72 * THREE.MathUtils.clamp((waterDepth - 1.4) / 6.0, 0.0, 1.0);
+      const shadowAlpha = Math.max(0.0, 0.42 * depthVisibility * (1.0 - 0.65 * attitude.lift));
       seabedShadow.mesh.visible = group.visible && !this.sinking && shadowAlpha > 0.02;
       seabedShadow.mesh.position.set(sx, bedY + 0.14, sz);
       seabedShadow.mesh.rotation.y = this.heading;

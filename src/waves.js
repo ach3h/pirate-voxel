@@ -19,6 +19,8 @@ const chop3Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 1.35);
 
 export const WIND_DIR = { x: primaryDir.dirX, z: primaryDir.dirZ };
 
+const boatDir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD + 28.0 * Math.PI / 180.0);
+
 export const WAVE_LIST = [
   // Primary mega-swell #1 (wavelength 122 u = 1220 world px)
   {
@@ -26,7 +28,7 @@ export const WAVE_LIST = [
     amp: 2.35,
     wavelength: 122.0,
     steepness: 0.56,
-    speed: 10.5,
+    speed: 14.0,
     phase: 0.0,
     warpAmp1: 0.88, warpFreq1: 0.044, warpPhase1: 0.5,
     warpAmp2: 0.44, warpFreq2: 0.092, warpPhase2: -1.2,
@@ -38,7 +40,7 @@ export const WAVE_LIST = [
     amp: 0.52,
     wavelength: 61.0,
     steepness: 0.26,
-    speed: 10.5,
+    speed: 14.0,
     phase: -0.78,
     warpAmp1: 1.76, warpFreq1: 0.044, warpPhase1: 0.5,
     warpAmp2: 0.88, warpFreq2: 0.092, warpPhase2: -1.2,
@@ -50,7 +52,7 @@ export const WAVE_LIST = [
     amp: 0.55,
     wavelength: 96.0,
     steepness: 0.22,
-    speed: 8.2,
+    speed: 13.0,
     phase: 1.7,
     warpAmp1: 0.55, warpFreq1: 0.036, warpPhase1: -0.4,
     warpAmp2: 0.25, warpFreq2: 0.075, warpPhase2: 2.1,
@@ -78,6 +80,14 @@ export const WAVE_LIST = [
     warpAmp2: 0.0, warpFreq2: 0.0, warpPhase2: 0.0,
     isSwell: false,
   },
+  // Boat-feel wave: contributes to rendering and buoyancy, never to swellY.
+  {
+    dirX: boatDir.dirX, dirZ: boatDir.dirZ,
+    amp: 0.80, wavelength: 34.0, steepness: 0.18, speed: 34.0 / 4.2, phase: 0.85,
+    warpAmp1: 0, warpFreq1: 0, warpPhase1: 0,
+    warpAmp2: 0, warpFreq2: 0, warpPhase2: 0,
+    isSwell: false, boatFeel: true,
+  },
 ];
 
 const TWO_PI = Math.PI * 2.0;
@@ -100,8 +110,18 @@ export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.
     const k = TWO_PI / w.wavelength;
     const dX = w.dirX;
     const dZ = w.dirZ;
-    const amp = w.amp * ampScale;
-    const spd = w.speed * speedScale;
+    let amp = w.amp * ampScale;
+    let spd = w.speed * speedScale;
+    if (w.boatFeel) {
+      amp = ampScale <= 1.0 ? 0.8 * ampScale :
+        ampScale <= 1.28 ? 0.8 + (1.1 - 0.8) * (ampScale - 1.0) / 0.28 :
+        1.1 + (1.4 - 1.1) * (ampScale - 1.28) / 0.27;
+      spd = w.speed;
+    }
+    if (w.isSwell) {
+      // Keep the main swell between 12 and 16 units/s across weather.
+      spd = w.speed + (Math.min(speedScale, 1.45) - 1.0) / 0.45 * 2.0;
+    }
 
     const perp = -dZ * x0 + dX * z0;
     const warp = w.warpAmp1 * Math.sin(perp * w.warpFreq1 + w.warpPhase1)
@@ -216,9 +236,13 @@ export function buildWaveGLSL() {
   {
     const float k = ${f(k)};
     const vec2 dir = vec2(${f(w.dirX)}, ${f(w.dirZ)});
-    float amp = ${f(w.amp)} * ampScale;
+    ${w.boatFeel
+      ? "float amp = ampScale <= 1.0 ? 0.8 * ampScale : ampScale <= 1.28 ? 0.8 + 0.3 * (ampScale - 1.0) / 0.28 : 1.1 + 0.3 * (ampScale - 1.28) / 0.27;"
+      : "float amp = " + f(w.amp) + " * ampScale;"}
     float qa = ${f(w.steepness)} * amp;
-    float spd = ${f(w.speed)} * speedScale;
+    ${w.boatFeel ? "float spd = " + f(w.speed) + ";" :
+      w.isSwell ? "float spd = " + f(w.speed) + " + (min(speedScale, 1.45) - 1.0) / 0.45 * 2.0;" :
+      "float spd = " + f(w.speed) + " * speedScale;"}
     const float ph = ${f(w.phase)};
     float perp = -dir.y * p0.x + dir.x * p0.y;
     float warp = ${f(w.warpAmp1)} * sin(perp * ${f(w.warpFreq1)} + ${f(w.warpPhase1)})
