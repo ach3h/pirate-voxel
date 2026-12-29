@@ -33,7 +33,7 @@ function fallbackGeometry(size) {
 
 export function createInstancedParticles(scene) {
   const mobile = window.matchMedia("(pointer: coarse)").matches;
-  const MAX = mobile ? 900 : 1800;
+  const MAX = mobile ? 220 : 480;
   const particles = [];
   const batches = {};
   const dummy = new THREE.Object3D();
@@ -57,7 +57,7 @@ export function createInstancedParticles(scene) {
     const opacity = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1);
     opacity.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute("particleOpacity", opacity);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.FrontSide });
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = "attribute float particleOpacity;\nvarying float vParticleOpacity;\nvarying float vParticleLight;\n" + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
@@ -166,7 +166,7 @@ export function createInstancedParticles(scene) {
 
     splash(x, y, z, blocked = false) {
       if (!batches.splash_0) return false;
-      const n = blocked ? count(20, 30) : count(8, 14);
+      const n = blocked ? count(8, 12) : count(8, 14);
       emitted[blocked ? "blocked" : "splash"] += n;
       for (let i = 0; i < n; i++) {
         const up = rand(9, 16);

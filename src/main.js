@@ -1,10 +1,12 @@
 import { createWaterArt } from "./waterArt.js";
 import * as THREE from "three";
+import { createEnemyIndicators } from "./enemyIndicators.js";
 import { createSeabed } from "./seabed.js";
 import { createSea, runGpuJsWaveConsistencyTest } from "./sea.js";
-import { createVoxelShip } from "./ship.js";
+import { createVoxelShip, cameraWaveVisual } from "./ship.js";
 import { createIslands } from "./islands.js";
 import { createCombatSystem } from "./combat.js";
+import { createAimPreview } from "./aimPreview.js";
 import { createHarpoonSystem } from "./harpoon.js";
 import { createBattleManager } from "./enemyAI.js";
 import { createWeatherOverlay } from "./weather.js";
@@ -25,7 +27,7 @@ let pendingResultTime = 0;
 function addShake(amount) {
   if (!inTitle) shakeTrauma = Math.min(1.0, Math.max(shakeTrauma, amount));
 }
-import { WORLD_SCALE, WIND_DIR, PRIMARY_WAVE_ANGLE_DEG, sampleWaveAtWorld } from "./waves.js";
+import { WORLD_SCALE, WIND_DIR, sampleWaveAtWorld, syncWaveDirection, setWaveWeather, resetWaveDirections } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -63,16 +65,163 @@ const hemiLight = new THREE.HemisphereLight(0xc2f2fa, 0x2c6e85, 0.88);
 scene.add(hemiLight);
 
 // --- Camera ---
-const camera = new THREE.PerspectiveCamera(35, 4 / 3, 1, 420);
+// Narrow perspective limits mast parallax while preserving the previous framing.
+const CAMERA_FOV = 20;
+const CAMERA_DISTANCE_SCALE = Math.tan(THREE.MathUtils.degToRad(35 / 2)) /
+  Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
+const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 4 / 3, 1, 1400);
 const camState = {
   targetX: 0,
   targetZ: 0,
   pitchDeg: 65,
-  distance: 70,
-  fov: 35,
+  distance: 58 * CAMERA_DISTANCE_SCALE,
+  fov: CAMERA_FOV,
   followPlayer: true,
-  lookAheadFactor: 0.28,
+  lookAheadFactor: 0.70,
+  autoZoom: true,
 };
+
+let cameraWaveEnabled = true;
+try { cameraWaveEnabled = localStorage.getItem("pirate-voxel-camera-wave") !== "off"; } catch (_) {}
+let waveCameraOffset = 0;
+
+function setCameraWaveEnabled(enabled) {
+  cameraWaveEnabled = Boolean(enabled);
+  try { localStorage.setItem("pirate-voxel-camera-wave", cameraWaveEnabled ? "on" : "off"); } catch (_) {}
+  if (typeof playerShip !== "undefined") updateCameraImmediate();
+}
+
+const CAMERA_CLOSE_SHARE = 0.235;
+const CAMERA_FAST_SHARE = 0.15;
+const framingSamples = new WeakMap();
+
+function effectiveFovDegrees() {
+  if (camera.aspect >= 1) return camState.fov;
+  const half = THREE.MathUtils.degToRad(camState.fov) * 0.5;
+  return Math.min(72, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) / Math.sqrt(Math.max(0.2, camera.aspect)))));
+}
+
+// Use neutral attitude so wave-induced pitch and roll do not make the camera pump.
+function shipScreenExtent(ship) {
+  const g = ship.hullMesh.geometry;
+  let points = framingSamples.get(g);
+  if (!points || points.children !== ship.hullMesh.children.length) {
+    const list = [];
+    for (const geo of [g, ...ship.hullMesh.children.map(c => c.geometry).filter(Boolean)]) {
+      const pos = geo.attributes.position;
+      if (!pos) continue;
+      const step = Math.max(1, Math.floor(pos.count / 1200));
+      for (let i = 0; i < pos.count; i += step) list.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      geo.computeBoundingBox();
+    }
+    // Cache extrema for each heading, including thin masts and bowsprits.
+    const selectedGeometries = [g, ...ship.hullMesh.children.map(c => c.geometry).filter(Boolean)];
+    list.length = 0;
+    const basePitch = Math.PI * 65 / 180;
+    for (const geo of selectedGeometries) {
+      const pos = geo.attributes.position;
+      if (!pos) continue;
+      const selected = new Set();
+      for (let angle = 0; angle < 64; angle++) {
+        const t = angle / 64 * Math.PI * 2;
+        const ax = Math.cos(t) * Math.sin(basePitch);
+        const az = Math.sin(t) * Math.sin(basePitch);
+        const ay = Math.cos(basePitch);
+        let max = -Infinity, min = Infinity, hiIndex = 0, loIndex = 0;
+        for (let i = 0; i < pos.count; i++) {
+          const val = ax * pos.getX(i) + ay * pos.getY(i) + az * pos.getZ(i);
+          if (val > max) { max = val; hiIndex = i; }
+          if (val < min) { min = val; loIndex = i; }
+        }
+        selected.add(hiIndex);
+        selected.add(loIndex);
+      }
+      for (const i of selected) list.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    }
+    points = { list, children: ship.hullMesh.children.length };
+    framingSamples.set(g, points);
+  }
+  const pitch = THREE.MathUtils.degToRad(camState.pitchDeg);
+  const sn = Math.sin(ship.heading), cs = Math.cos(ship.heading);
+  const cy = Math.cos(pitch), sy = Math.sin(pitch);
+  let lo = Infinity, hi = -Infinity;
+  const v = points.list;
+  for (let i = 0; i < v.length; i += 3) {
+    const up = v[i + 1] * cy - (-sn * v[i] + cs * v[i + 2]) * sy;
+    if (up < lo) lo = up;
+    if (up > hi) hi = up;
+  }
+  return hi > lo ? Math.max(2, hi - lo) : 10;
+}
+
+function cannonRange() {
+  const c = CANNON_CFG;
+  const t = (c.vVert + Math.sqrt(c.vVert * c.vVert + 2 * c.gravity * c.muzzleHeight)) / c.gravity;
+  return c.vHoriz * t;
+}
+
+function cannonRangeVisible(distance) {
+  const s = playerShip;
+  const range = cannonRange() + 2;
+  const pitch = THREE.MathUtils.degToRad(camState.pitchDeg);
+  const halfV = Math.tan(THREE.MathUtils.degToRad(effectiveFovDegrees()) * 0.5);
+  for (const side of [-1, 1]) {
+    const x = Math.cos(s.heading) * side * range;
+    const z = -Math.sin(s.heading) * side * range;
+    const up = -z * Math.sin(pitch);
+    const depth = distance + z * Math.cos(pitch);
+    if (depth <= 0 || Math.abs(up) / (depth * halfV) > 0.88 ||
+        Math.abs(x) / (depth * halfV * camera.aspect) > 0.88) return false;
+  }
+  return true;
+}
+
+function desiredCameraDistance() {
+  const s = playerShip;
+  const tanHalf = Math.tan(THREE.MathUtils.degToRad(effectiveFovDegrees()) * 0.5);
+  const close = shipScreenExtent(s) * 1.06 / (2 * tanHalf * CAMERA_CLOSE_SHARE);
+  if (cannonRangeVisible(close)) return close;
+  const q = THREE.MathUtils.clamp(Math.hypot(s.vx, s.vz) / Math.max(1, s.cfg?.vFull || 30), 0, 1);
+  const fast = close * CAMERA_CLOSE_SHARE / CAMERA_FAST_SHARE;
+  return THREE.MathUtils.lerp(close, fast, q * q * (3 - 2 * q));
+}
+
+let cameraPlayerX = 0, cameraPlayerZ = 0;
+function updateGameplayCamera(dt, immediate = false) {
+  const s = playerShip;
+  if (camState.autoZoom) {
+    const desired = desiredCameraDistance();
+    camState.distance = immediate ? desired :
+      camState.distance + (desired - camState.distance) * (1 - Math.exp(-dt * 2.2));
+  }
+  const speed = Math.hypot(s.vx, s.vz);
+  const pitch = THREE.MathUtils.degToRad(camState.pitchDeg);
+  const viewHeight = 2 * camState.distance * Math.tan(THREE.MathUtils.degToRad(effectiveFovDegrees()) * 0.5);
+  const horizontalLimit = camera.aspect < 1 ? Math.max(0.35, camera.aspect * 1.15) : 1;
+  const maxLead = viewHeight * 0.18 / Math.sin(pitch) * horizontalLimit;
+  const lead = Math.min(speed * camState.lookAheadFactor, maxLead);
+  const x = s.x - Math.sin(s.heading) * lead;
+  const z = s.z - Math.cos(s.heading) * lead;
+  const previousCameraPlayerX = cameraPlayerX;
+  const previousCameraPlayerZ = cameraPlayerZ;
+  cameraPlayerX = s.x;
+  cameraPlayerZ = s.z;
+  if (immediate) {
+    camState.targetX = x;
+    camState.targetZ = z;
+  } else {
+    // Compensate follow lag so the actual offset remains ahead of the ship.
+    const smooth = 1 - Math.exp(-6.5 * dt);
+    const movedX = s.x - previousCameraPlayerX;
+    const movedZ = s.z - previousCameraPlayerZ;
+    if (Math.hypot(movedX, movedZ) < 5) {
+      camState.targetX += movedX;
+      camState.targetZ += movedZ;
+    }
+    camState.targetX += (x - camState.targetX) * smooth;
+    camState.targetZ += (z - camState.targetZ) * smooth;
+  }
+}
 
 function updateCameraImmediate() {
   const pitchRad = THREE.MathUtils.degToRad(camState.pitchDeg);
@@ -86,8 +235,14 @@ function updateCameraImmediate() {
   camera.fov = fov;
   const amount = shakeTrauma * shakeTrauma * 0.65;
   const ox = Math.sin(shakeClock * 71.0) * amount;
-  const oy = Math.cos(shakeClock * 89.0) * amount * 0.65;
+  const oy = Math.cos(shakeClock * 89.0) * amount * 0.65 + (cameraWaveEnabled ? waveCameraOffset : 0);
   camera.position.set(camState.targetX + ox, dy + oy, camState.targetZ + dz);
+  cameraWaveVisual.distance = camState.distance;
+  cameraWaveVisual.targetX = camState.targetX;
+  cameraWaveVisual.targetZ = camState.targetZ;
+  // Keep the depth range useful after moving the camera farther away.
+  camera.near = Math.max(1, camState.distance * 0.15);
+  camera.far = camState.distance + 650;
   camera.lookAt(camState.targetX + ox, oy, camState.targetZ);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
@@ -137,19 +292,32 @@ function updateFloatingTexts(dt) {
 const seabed = createSeabed(scene);
 const sea = createSea(scene);
 const waterArt = createWaterArt(sea, seabed);
-const islands = createIslands(scene);
+const islands = createIslands(scene, sea);
 const weatherOverlay = createWeatherOverlay(scene, weatherCanvas);
 
 const combat = createCombatSystem(scene, {
   onFeedback: addShake,
   onFloatingText: (txt, x, y, z, col) => spawnFloatingText(txt, x, y, z, col, false),
-  onWaveBlocked: (x, y, z) => spawnFloatingText("巨浪吞弹！", x, y, z, "#aef8ff", true),
+  onWaveBlocked: (x, y, z) => {
+    if (activeMode === "play" && !inTitle && ui?.consumeWaveBlockText())
+      spawnFloatingText("巨浪吞弹！", x, y, z, "#aef8ff", true);
+  },
 });
+
+const aimPreview = createAimPreview(scene);
+function refreshAimPreview(dt, force = false) {
+  if (!ui) return;
+  aimPreview.update(dt, playerShip, battle.enemies, simTime, currentWeather,
+    activeMode === "play" && !inTitle && !isEnded(), screenToSeaWorld, force);
+  // While the harpoon is hooked the red aim lines dominate the picture; fade them out.
+  aimPreview.lines.material.opacity = harpoon.state.status === "hooked" ? 0.0 : 0.9;
+}
 
 const harpoon = createHarpoonSystem(scene, {
   onFeedback: addShake,
   onHook: (name, x, y, z) => spawnFloatingText(`钩住 ${name}！`, x, y + 2.2, z, "#ffe296", false),
 });
+harpoon.setView(camera, canvas);
 
 const battle = createBattleManager(scene, combat, {
   onFeedback: addShake,
@@ -183,6 +351,8 @@ let currentWeather = WEATHER_CONFIGS.sunny;
 
 function setWeather(id) {
   currentWeather = WEATHER_CONFIGS[id] || WEATHER_CONFIGS.sunny;
+  setWaveWeather(currentWeather.id);
+  syncWaveDirection(simTime);
   sea.uniforms.uAmpScale.value = currentWeather.ampScale;
   sea.uniforms.uSpeedScale.value = currentWeather.speedScale;
   sea.uniforms.uAmbientDark.value = currentWeather.ambientDark;
@@ -205,6 +375,7 @@ function handleResize() {
   renderer.setSize(w, h, false);
   weatherOverlay.resize(w, h);
   camera.aspect = w / h;
+  if (typeof playerShip !== "undefined" && camState.followPlayer && camState.autoZoom) updateGameplayCamera(0, true);
   updateCameraImmediate();
   const { lowW, lowH } = pixelPass.resize(w, h);
   const el = document.getElementById("info-res");
@@ -292,6 +463,7 @@ function resetMatch(startWave = 0) {
   battle.state.lastImpactDamage = 0;
   matchTime = 0;
   shakeTrauma = 0;
+  waveCameraOffset = 0;
   for (const f of floatingTexts) f.el.remove();
   floatingTexts.length = 0;
   keys.clear();
@@ -319,6 +491,7 @@ function resetMatch(startWave = 0) {
   battle.spawnWave(startWave, playerShip, setWeather);
   camState.targetX = playerShip.x;
   camState.targetZ = playerShip.z;
+  if (camState.followPlayer) updateGameplayCamera(0, true);
   inTitle = false;
   if (ui) refreshMenus();
 }
@@ -338,7 +511,8 @@ function applyPreset(name) {
   if (name === "play") {
     camState.followPlayer = true;
     camState.pitchDeg = 65;
-    camState.distance = 70;
+    camState.distance = 58 * CAMERA_DISTANCE_SCALE;
+    camState.autoZoom = true;
     resetMatch(0);
   } else if (name === "shallow") {
     battle.clearEnemies();
@@ -348,7 +522,7 @@ function applyPreset(name) {
     camState.targetX = -60.0;
     camState.targetZ = 1.0;
     camState.pitchDeg = 65;
-    camState.distance = 68;
+    camState.distance = 56 * CAMERA_DISTANCE_SCALE;
     playerShip.group.visible = true;
     playerShip.sinking = false;
     playerShip.dead = false;
@@ -374,7 +548,7 @@ function applyPreset(name) {
     camState.targetX = bestX + 12.0;
     camState.targetZ = 0.0;
     camState.pitchDeg = 65;
-    camState.distance = 70;
+    camState.distance = 80 * CAMERA_DISTANCE_SCALE;
 
     playerShip.group.visible = true;
     playerShip.sinking = false;
@@ -433,6 +607,8 @@ function autoHarpoon() {
   return harpoon.fire(playerShip, tx, tz);
 }
 function startGame() {
+  resetWaveDirections();
+  syncWaveDirection(simTime);
   audio.unlock();
   inTitle = false;
   helpOpen = false;
@@ -610,7 +786,10 @@ function updateEnemyHpBars() {
   }
 }
 
+const enemyIndicators = createEnemyIndicators(camera);
+
 function updateLiveHud() {
+  enemyIndicators.update(battle.enemies, playerShip, activeMode === "play" && !inTitle && !isEnded());
   const hpFill = document.getElementById("player-hp-fill");
   const hpText = document.getElementById("player-hp-text");
   const waveText = document.getElementById("wave-info");
@@ -645,6 +824,7 @@ function updateLiveHud() {
     if (hs.status === "ready") harpEl.textContent = "就绪";
     else if (hs.status === "flying") harpEl.textContent = "飞行中";
     else if (hs.status === "hooked") harpEl.textContent = hs.tension > 0.3 ? "张紧(R收/F放)" : "松弛(R收/F放)";
+    else if (hs.status === "retracting") harpEl.textContent = "收回中";
     else harpEl.textContent = `冷却 ${hs.cooldown.toFixed(1)}s`;
   }
   if (statsEl) {
@@ -674,7 +854,7 @@ if (restartBtn) restartBtn.addEventListener("click", () => startGame());
 const pitchInput = document.getElementById("ctrl-pitch");
 if (pitchInput) pitchInput.addEventListener("input", () => { camState.pitchDeg = Number(pitchInput.value); updateCameraImmediate(); syncUiValues(); });
 const distInput = document.getElementById("ctrl-dist");
-if (distInput) distInput.addEventListener("input", () => { camState.distance = Number(distInput.value); updateCameraImmediate(); syncUiValues(); });
+if (distInput) distInput.addEventListener("input", () => { camState.autoZoom = false; camState.distance = Number(distInput.value); updateCameraImmediate(); syncUiValues(); });
 
 const verifyBtn = document.getElementById("btn-verify");
 if (verifyBtn) verifyBtn.addEventListener("click", () => {
@@ -686,6 +866,7 @@ if (verifyBtn) verifyBtn.addEventListener("click", () => {
 // --- Main Simulation Step ---
 function stepSimulation(dt, manualInput = null) {
   simTime += dt;
+  syncWaveDirection(simTime);
   const touch = ui?.touchState;
   const input = manualInput || {
     left: keys.has("KeyA") || keys.has("ArrowLeft") || Boolean(touch?.left),
@@ -704,13 +885,7 @@ function stepSimulation(dt, manualInput = null) {
     battle.update(dt, simTime, playerShip, islands.obstacles, currentWeather, setWeather);
     harpoon.update(dt, simTime, playerShip, battle.enemies, islands.obstacles, currentWeather, input.reel);
 
-    if (camState.followPlayer) {
-      const desiredX = playerShip.x + playerShip.vx * camState.lookAheadFactor;
-      const desiredZ = playerShip.z + playerShip.vz * camState.lookAheadFactor;
-      const smooth = 1.0 - Math.exp(-5.5 * dt);
-      camState.targetX += (desiredX - camState.targetX) * smooth;
-      camState.targetZ += (desiredZ - camState.targetZ) * smooth;
-    }
+    if (camState.followPlayer) updateGameplayCamera(dt);
   } else {
     playerShip.updateBuoyancy(simTime, currentWeather);
     playerShip.wake?.rebuildGeometry(simTime, currentWeather.ampScale, currentWeather.speedScale);
@@ -722,6 +897,16 @@ function stepSimulation(dt, manualInput = null) {
   for (const e of battle.enemies) e.tickEffects(dt, simTime, currentWeather);
   if (showcaseBrig.group.visible) showcaseBrig.tickEffects(dt, simTime, currentWeather);
   if (activeMode === "play" && !isEnded() && !inTitle) matchTime += dt;
+  const ct = playerShip.attitude.crossingT;
+  let waveTarget = 0;
+  if (ct >= 0 && ct < 1.85 && !playerShip.sinking) {
+    waveTarget = 0.30 * Math.sin(Math.PI * ct / 1.85);
+  }
+  if (!inTitle && activeMode === "play" && currentWeather.id === "storm" && !playerShip.sinking) {
+    waveTarget += 0.10 * Math.sin(simTime * 4.1) + 0.055 * Math.sin(simTime * 6.7 + 1.2);
+  }
+  if (inTitle || activeMode !== "play") waveTarget = 0;
+  waveCameraOffset += (waveTarget - waveCameraOffset) * (1 - Math.exp(-dt * 10));
   shakeClock += dt;
   shakeTrauma = Math.max(0, shakeTrauma - dt * 1.25);
   if (pendingResult) {
@@ -733,7 +918,8 @@ function stepSimulation(dt, manualInput = null) {
   const bi = playerShip.boundaryIntensity;
   sea.uniforms.uBoundaryDark.value = bi;
   const weatherFog = baseFogColor.clone().lerp(nightFogColor, currentWeather.ambientDark);
-  scene.fog.density = 0.0012 + currentWeather.ambientDark * 0.0022 + bi * 0.011;
+  // Preserve the fog previously seen with the 35-degree camera at the same framing.
+  scene.fog.density = (0.0012 + currentWeather.ambientDark * 0.0022 + bi * 0.011) / CAMERA_DISTANCE_SCALE;
   scene.fog.color.copy(weatherFog).lerp(warnFogColor, bi * 0.85);
   renderer.setClearColor(scene.fog.color, 1);
 
@@ -742,6 +928,7 @@ function stepSimulation(dt, manualInput = null) {
   islands.update(simTime);
   weatherOverlay.update(dt, currentWeather);
   updateCameraImmediate();
+  refreshAimPreview(dt);
   updateFloatingTexts(dt);
   updateLiveHud();
   ui?.update(dt, input, {
@@ -753,7 +940,19 @@ function stepSimulation(dt, manualInput = null) {
   });
 }
 
+pixelPass.beforeRender.push(
+  () => {
+    const d = syncWaveDirection(simTime);
+    sea.uniforms.uWaveDir.value.set(d.x, d.z);
+  },
+  (cam) => sea.fitToCamera(cam),
+  (cam) => seabed.cull(cam)
+);
+
 function renderFrame() {
+  syncWaveDirection(simTime);
+  if (ui && (inTitle || activeMode !== "play" || isEnded() || playerShip.dead || playerShip.sinking))
+    aimPreview.lines.visible = false;
   pixelPass.render(scene, camera);
 }
 
@@ -782,30 +981,34 @@ const api = {
   battle,
   harpoon,
   combat,
+  aimPreview,
   islands,
   seabed,
   sea,
   weatherOverlay,
   get currentWeather() { return currentWeather; },
   setWeather,
+  snapCamera() { updateGameplayCamera(0, true); updateCameraImmediate(); },
   applyPreset,
   resetMatch,
   setPaused(v) { setPausedState(v, false); },
   audio,
   waterArt,
+  setCameraWaveEnabled,
+  get cameraWave() { return { enabled: cameraWaveEnabled, offset: cameraWaveEnabled ? waveCameraOffset : 0, cameraY: camera.position.y }; },
   get ui() { return ui; },
   startGame,
   showTitle,
   setHelp,
   getMatchStats,
   get viewState() { return { inTitle, helpOpen, paused, shakeTrauma, pendingResult: Boolean(pendingResult), simTime }; },
-  setTime(t) { simTime = t; },
+  setTime(t) { simTime = t; syncWaveDirection(t); },
   setHudVisible(visible) {
     const hud = document.getElementById("r1-hud");
     if (hud) hud.classList.toggle("hidden", !visible);
   },
   setPlayHudVisible(visible) {
-    ["play-hud", "top-hud", "hp-layer", "float-layer", "utility-bar", "tutorial"].forEach((id) => {
+    ["play-hud", "top-hud", "hp-layer", "float-layer", "utility-bar", "tutorial", "enemy-indicators"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = visible ? "" : "none";
     });
@@ -821,6 +1024,7 @@ const api = {
     for (const e of battle.enemies) if (e.group.visible) e.updateBuoyancy(simTime, currentWeather);
     weatherOverlay.update(0.001, currentWeather);
     updateCameraImmediate();
+    refreshAimPreview(0, true);
     updateFloatingTexts(0.001);
     updateLiveHud();
     renderFrame();
@@ -834,6 +1038,7 @@ const api = {
       harpoon.effects.ready,
       harpoon.voxReadyPromise,
       waterArt.ready,
+      islands.ready,
       ...battle.enemies.map((e) => e.voxReadyPromise),
     ]);
     return {
@@ -856,6 +1061,8 @@ window.__R5__ = api;
 
 ui = createGameUI({
   start: startGame,
+  getCameraWave: () => cameraWaveEnabled,
+  setCameraWave: setCameraWaveEnabled,
   showTitle,
   setHelp,
   isHelp: () => helpOpen,
@@ -880,5 +1087,11 @@ ui = createGameUI({
 document.getElementById("r1-hud").classList.add("hidden");
 handleResize();
 showTitle();
+playerShip.voxReadyPromise.then(() => {
+  if (camState.followPlayer && camState.autoZoom) {
+    updateGameplayCamera(0, true);
+    updateCameraImmediate();
+  }
+});
 renderFrame();
 requestAnimationFrame(animate);

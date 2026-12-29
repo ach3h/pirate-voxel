@@ -1,8 +1,8 @@
-import { nearestOnHull } from "./hullCollision.js";
+import { nearestOnHull, obstacleCircles } from "./hullCollision.js";
 import * as THREE from "three";
 import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
-import { sampleWaveAtWorld, getSeabedY, WIND_DIR } from "./waves.js";
+import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR, swellPulse, buildWaveGLSL, waveDirectionAt } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -157,19 +157,115 @@ function createSeabedShadow(scene, halfLen = 4.5, halfBeam = 1.8) {
 /**
  * R4 Nighttime warm lantern water reflection glow (additive blending on sea surface).
  */
+let lanternWaveGLSL = null;
 function createLanternWaterGlow(scene, radius = 9.0) {
-  const uniforms = { uIntensity: { value: 0.0 }, uTime: { value: 0 } };
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
+  const uniforms = { uIntensity: { value: 0.0 }, uTime: { value: 0 }, uDown: { value: new THREE.Vector2(0, 1) }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 18.4 }, uAmpScale: { value: 1 }, uSpeedScale: { value: 1 }, uWaveDir: { value: new THREE.Vector2(1, 0) } };
+  if (!lanternWaveGLSL) lanternWaveGLSL = buildWaveGLSL();
+  const additive = {
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
     side: THREE.DoubleSide,
+  };
+  const mat = new THREE.ShaderMaterial({
+    ...additive,
+    uniforms,
+    polygonOffset: true,
+    polygonOffsetFactor: -2.0,
+    polygonOffsetUnits: -4.0,
     vertexShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      uniform float uAmpScale;
+      uniform float uSpeedScale;
       varying vec2 vUv;
+      varying vec3 vGlowWorld;
+      ${lanternWaveGLSL}
       void main() {
         vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
+        if (uIntensity >= 0.02) {
+          vec2 basePos = wp.xz;
+          WaveSample ws = evalGerstnerDisplaced(basePos, uTime, uAmpScale, uSpeedScale);
+          basePos = wp.xz - ws.disp.xz;
+          ws = evalGerstnerDisplaced(basePos, uTime, uAmpScale, uSpeedScale);
+          basePos = wp.xz - ws.disp.xz;
+          ws = evalGerstnerDisplaced(basePos, uTime, uAmpScale, uSpeedScale);
+          wp.y = ws.disp.y + 0.5;
+        }
+        vGlowWorld = wp;
+        // Move toward the camera along the view ray to reduce clipping without shifting the glow on screen.
+        wp += normalize(cameraPosition - wp) * 1.6;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uIntensity;
+      uniform float uTime;
+      uniform vec2 uDown;
+      uniform vec2 uCenter;
+      uniform float uRadius;
+      varying vec2 vUv;
+      varying vec3 vGlowWorld;
+      void main() {
+        if (uIntensity < 0.02) discard;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float d = length(p);
+        if (d > 1.0) discard;
+        float flicker = 0.92 + 0.08 * sin(uTime * 9.0 + p.x * 4.0) * cos(uTime * 6.5 - p.y * 4.0);
+        float edge = 1.0 - smoothstep(0.65, 1.0, d);
+        float halo = exp(-d * d * 7.0) * edge;
+
+        // Broken reflection extending down the screen from the lantern.
+        vec2 localGlow = (vGlowWorld.xz - uCenter) / uRadius;
+        float ry = dot(localGlow, uDown) + 0.05;
+        float sideCoord = dot(localGlow, vec2(uDown.y, -uDown.x));
+        float width = 0.085 + max(0.0, ry) * 0.13;
+        float wobble = sin(ry * 21.0 + uTime * 2.2) * 0.025;
+        float rx = (sideCoord - wobble) / width;
+        float band = exp(-rx * rx);
+        float ripple = 0.5 + 0.5 * sin(ry * 60.0 - uTime * 3.4 + sin(sideCoord * 18.0 + ry * 8.0) * 1.5);
+        float dash = smoothstep(0.45, 0.85, ripple);
+        float reflection = band * dash * smoothstep(-0.05, 0.08, ry) * (1.0 - smoothstep(0.35, 0.98, ry));
+        float sideBand = exp(-pow((sideCoord + 0.19 + wobble) / 0.045, 2.0));
+        float sideReflection = sideBand * dash * smoothstep(0.0, 0.1, ry) * (1.0 - smoothstep(0.25, 0.65, ry)) * 0.30;
+
+        vec3 col = vec3(1.0, 0.43, 0.10) * halo * 0.30
+                 + vec3(1.0, 0.60, 0.20) * (reflection + sideReflection) * 0.36;
+        col *= uIntensity * flicker;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const geom = new THREE.PlaneGeometry(radius * 4, radius * 4, 24, 24);
+  geom.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  uniforms.uRadius.value = radius * 2;
+  mesh.onBeforeRender = (renderer, sc, camera) => {
+    const e = camera.matrixWorld.elements;
+    // Camera up projected onto the water plane; its opposite points down the screen.
+    uniforms.uDown.value.set(-e[4], -e[6]).normalize();
+    uniforms.uCenter.value.set(mesh.position.x, mesh.position.z);
+    const dir = waveDirectionAt(uniforms.uTime.value);
+    uniforms.uWaveDir.value.set(dir.x, dir.z);
+  };
+  scene.add(mesh);
+
+  const haloMat = new THREE.ShaderMaterial({
+    ...additive,
+    uniforms,
+    vertexShader: `
+      varying vec2 vUv;
+      uniform float uTime;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mv.xy += position.xy;
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
@@ -177,34 +273,40 @@ function createLanternWaterGlow(scene, radius = 9.0) {
       uniform float uTime;
       varying vec2 vUv;
       void main() {
-        if (uIntensity < 0.02) discard;
         vec2 p = (vUv - 0.5) * 2.0;
         float d = length(p);
-        if (d > 1.0) discard;
-        float flicker = 0.92 + 0.08 * sin(uTime * 9.0 + p.x * 4.0) * cos(uTime * 6.5 - p.y * 4.0);
-        // Specular water shimmer streaks inside warm lantern halo
-        float shimmer = 0.80 + 0.25 * sin(p.y * 18.0 - uTime * 4.2 + sin(p.x * 8.0));
-        float falloff = pow(1.0 - d, 1.55) * uIntensity * flicker * shimmer;
-        // art-spec 4.4 warm lantern glow color +(150, 105, 30) / 255
-        vec3 col = vec3(0.68, 0.46, 0.14) * falloff;
-        gl_FragColor = vec4(col, falloff);
+        if (d >= 1.0 || uIntensity < 0.02) discard;
+        float glow = exp(-d * d * 5.0) * (1.0 - smoothstep(0.7, 1.0, d));
+        float core = exp(-d * d * 65.0);
+        float flicker = 0.94 + 0.06 * sin(uTime * 8.0);
+        vec3 col = (vec3(1.0, 0.46, 0.12) * glow * 0.24 + vec3(1.0, 0.72, 0.32) * core * 0.12);
+        gl_FragColor = vec4(col * uIntensity * flicker, 1.0);
       }
     `,
   });
-  const geom = new THREE.PlaneGeometry(radius * 2, radius * 2);
-  geom.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.renderOrder = 3;
-  scene.add(mesh);
-  return { mesh, uniforms };
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(radius * 1.25, radius * 1.25), haloMat);
+  halo.position.y = 2.2;
+  halo.frustumCulled = false;
+  halo.renderOrder = 6;
+  mesh.add(halo);
+  return { mesh, uniforms, halo };
 }
 
 /**
- * R4 Upgraded Bright-White Pixel-Dithered V-Wake (matches Ref 03):
+ * Historical curved pixel-dithered V-wake:
  * Starts narrow & bright white right at the stern, progressively widens, fades and breaks up with Bayer dithering.
  */
-function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
-  const vertsPerArm = maxPoints * 2;
+const heaveInverse = new THREE.Quaternion();
+export const cameraWaveVisual = {
+  distance: 110,
+  targetX: 0,
+  targetZ: 0,
+  distanceScale: Math.tan(35 * Math.PI / 360) / Math.tan(20 * Math.PI / 360),
+};
+
+function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
+  const across = 2;
+  const vertsPerArm = maxPoints * across;
   const totalVerts = vertsPerArm * 2;
   const positions = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2); // (across 0..1, along 0..1)
@@ -214,8 +316,11 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
   for (let arm = 0; arm < 2; arm++) {
     const base = arm * vertsPerArm;
     for (let i = 0; i < maxPoints - 1; i++) {
-      const a = base + i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        for (let j = 0; j < across - 1; j++) {
+          const a = base + i * across + j;
+          const b = a + across;
+          indices.push(a, a + 1, b, a + 1, b + 1, b);
+        }
     }
   }
 
@@ -223,9 +328,21 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
   geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geom.setAttribute("aUv", new THREE.BufferAttribute(uvs, 2));
   geom.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
+  const sides = new Float32Array(totalVerts);
+  for (let k = 0; k < totalVerts; k++) sides[k] = k < vertsPerArm ? -1 : 1;
+  geom.setAttribute("aSide", new THREE.BufferAttribute(sides, 1));
+  const offsets = new Float32Array(totalVerts * 2);
+  geom.setAttribute("aOffset", new THREE.BufferAttribute(offsets, 2));
+  const tangents = new Float32Array(totalVerts * 2);
+  geom.setAttribute("aTangent", new THREE.BufferAttribute(tangents, 2));
   geom.setIndex(indices);
 
-  const uniforms = { uTime: { value: 0 }, uAmbientDark: { value: 0 } };
+  const uniforms = {
+    uTime: { value: 0 },
+    uAmbientDark: { value: 0 },
+    uResolution: { value: new THREE.Vector2(320, 240) },
+    uShipLengths: { value: 3.7 }
+  };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -234,17 +351,43 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
     vertexShader: `
       attribute vec2 aUv;
       attribute float aAlpha;
+      attribute float aSide;
+      attribute vec2 aOffset;
+      attribute vec2 aTangent;
+      uniform vec2 uResolution;
+      uniform float uShipLengths;
+      varying float vSide;
+      varying vec2 vWorld;
       varying vec2 vUv;
       varying float vAlpha;
       void main() {
+        vSide = aSide;
+        vWorld = position.xz;
         vUv = aUv;
         vAlpha = aAlpha;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        float along = aUv.y * uShipLengths;
+        float t = clamp((along - 0.5) / max(0.001, uShipLengths - 0.5), 0.0, 1.0);
+        float widthPx = mix(2.0, 7.0, t);
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 next = projectionMatrix * modelViewMatrix * vec4(position + vec3(aOffset.x, 0.0, aOffset.y) * 0.1, 1.0);
+        vec2 dir = (next.xy / next.w - clip.xy / clip.w) * uResolution;
+        dir = length(dir) > 0.000001 ? normalize(dir) : vec2(1.0, 0.0);
+        vec4 tangentClip = projectionMatrix * modelViewMatrix * vec4(position + vec3(aTangent.x, 0.0, aTangent.y) * 0.1, 1.0);
+        vec2 tangent = (tangentClip.xy / tangentClip.w - clip.xy / clip.w) * uResolution;
+        if (length(tangent) > 0.000001) {
+          vec2 perpendicular = normalize(vec2(-tangent.y, tangent.x));
+          dir = dot(perpendicular, dir) < 0.0 ? -perpendicular : perpendicular;
+        }
+        clip.xy += dir * (aUv.x * 2.0 - 1.0) * widthPx / uResolution * clip.w;
+        gl_Position = clip;
       }
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uShipLengths;
       uniform float uAmbientDark;
+      varying float vSide;
+      varying vec2 vWorld;
       varying vec2 vUv;
       varying float vAlpha;
 
@@ -279,27 +422,38 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
 void main() {
         if (vAlpha < 0.005) discard;
         float u = vUv.y;
-        float crossDist = abs(vUv.x * 2.0 - 1.0);
-        float later = clamp((u - 0.333333) / 0.666667, 0.0, 1.0);
-        float n = vnoise(vec2(vUv.x * 2.4 + 3.1, u * 32.0));
-        float n2 = hash21(floor(vec2(vUv.x * 5.0, u * 65.0)));
-        if (u > 0.333333) {
-          float threshold = 0.22 + 0.72 * later;
-          float noiseValue = n * 0.78 + n2 * 0.22;
-          float edgeBreak = crossDist * crossDist * 0.22 * later;
-          float dither = (bayer4(gl_FragCoord.xy) - 0.5) * 0.16;
-          if (noiseValue - edgeBreak + dither < threshold) discard;
+        float along = u * uShipLengths;
+        if (u >= 0.98 || along > 4.0) discard;
+        float t = clamp((along - 0.5) / max(0.001, uShipLengths * 0.98 - 0.5), 0.0, 1.0);
+        float alpha = 0.9 * (1.0 - t) * min(1.0, vAlpha);
+        float dither = bayer4(gl_FragCoord.xy);
+        if (u > 0.5) {
+          float mid = (u - 0.5) / 0.5;
+          // Separate foam clusters begin at the middle and shrink into dots.
+          float phase = along * 3.4 + vSide * 0.31;
+          float cell = floor(phase);
+          float f = fract(phase);
+          float jitter = hash21(vec2(cell, vSide + 4.0));
+          float dash = abs(f - (0.46 + 0.08 * jitter));
+          float halfDash = mix(0.34, 0.13, mid);
+          float crossDist = abs(vUv.x * 2.0 - 1.0);
+          float shape = 1.0 - (dash / halfDash) * (dash / halfDash);
+          if (shape < crossDist * crossDist * mix(0.15, 0.85, mid)) discard;
+          if (mid > 0.72 && dither > mix(1.0, 0.35, (mid - 0.72) / 0.28)) discard;
         }
-        if (u >= 0.999) discard;
-        vec3 col = mix(vec3(1.0), vec3(0.80, 0.96, 0.98), later);
-        col *= (1.0 - uAmbientDark * 0.30);
-        float alpha = (1.0 - later * later) * 0.98 * min(1.0, vAlpha);
+        if (alpha < 0.008) discard;
+        vec3 col = vec3(1.0) * (1.0 - uAmbientDark * 0.22);
         gl_FragColor = vec4(col, alpha);
       }
     `,
   });
 
   const mesh = new THREE.Mesh(geom, mat);
+  mesh.onBeforeRender = (renderer) => {
+    const target = renderer.getRenderTarget();
+    if (target) uniforms.uResolution.value.set(target.width, target.height);
+    else renderer.getDrawingBufferSize(uniforms.uResolution.value);
+  };
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
   scene.add(mesh);
@@ -317,6 +471,11 @@ void main() {
 
   function stern(x, z, heading) {
     return { x: x + Math.sin(heading) * sternOffset, z: z + Math.cos(heading) * sternOffset };
+  }
+  function historyPoint(x, z, h) {
+    const rx = Math.cos(h), rz = -Math.sin(h);
+    const offset = 0.85 * widthScale;
+    return { x, z, h, left: [x - rx * offset, z - rz * offset], right: [x + rx * offset, z + rz * offset] };
   }
 
   const api = {
@@ -348,7 +507,7 @@ void main() {
       const length = shipLength * 3.7;
       for (let i = 0; i <= 40; i++) {
         const d = length * i / 40;
-        trail.push({ x: p.x + Math.sin(heading) * d, z: p.z + Math.cos(heading) * d, h: heading });
+        trail.push(historyPoint(p.x + Math.sin(heading) * d, p.z + Math.cos(heading) * d, heading));
       }
       fade = 1;
       initialized = true;
@@ -358,24 +517,24 @@ void main() {
       seedInfo = null;
       const p = stern(x, z, heading);
       if (!initialized || trail.length === 0) {
-        trail.push({ ...p, h: heading });
+        trail.push(historyPoint(p.x, p.z, heading));
         initialized = true;
       }
       const head = trail[0];
       const jump = Math.hypot(p.x - head.x, p.z - head.z);
       if (jump > shipLength * 2.5) {
         trail.length = 0;
-        trail.push({ ...p, h: heading });
+        trail.push(historyPoint(p.x, p.z, heading));
       } else if (trail.length === 1) {
-        if (jump > 0.05) trail.unshift({ ...p, h: heading });
+        if (jump > 0.05) trail.unshift(historyPoint(p.x, p.z, heading));
       } else {
         // trail[0] is a moving endpoint; fix it once enough distance accumulated.
         const prev = trail[1];
         const d = Math.hypot(p.x - prev.x, p.z - prev.z);
         if (d > shipLength * 0.09) {
-          trail.unshift({ ...p, h: heading });
+          trail.unshift(historyPoint(p.x, p.z, heading));
         } else {
-          head.x = p.x; head.z = p.z; head.h = heading;
+          trail[0] = historyPoint(p.x, p.z, heading);
         }
       }
 
@@ -395,6 +554,13 @@ void main() {
     },
     rebuildGeometry(t, ampScale = 1.0, speedScale = 1.0) {
       uniforms.uTime.value = t;
+      if (fade <= 0.001) {
+        if (alphas[0] !== 0) {
+          alphas.fill(0);
+          geom.attributes.aAlpha.needsUpdate = true;
+        }
+        return;
+      }
       if (trail.length < 2) {
         renderedLength = 0;
         alphas.fill(0);
@@ -408,6 +574,7 @@ void main() {
       const maxLen = shipLength * 3.7;
       const length = Math.min(available, maxLen);
       renderedLength = length;
+      uniforms.uShipLengths.value = Math.max(0.001, length / shipLength);
 
       let seg = 0;
       let segStart = 0;
@@ -424,24 +591,17 @@ void main() {
         const s = samples[i];
         s.x = a.x + (b.x - a.x) * f;
         s.z = a.z + (b.z - a.z) * f;
-        s.y = sampleWaveAtWorld(s.x, s.z, t, 2, ampScale, speedScale).y + 0.18;
-      }
-
-      for (let i = 0; i < maxPoints; i++) {
-        const before = samples[Math.max(0, i - 1)];
-        const after = samples[Math.min(maxPoints - 1, i + 1)];
-        let dx = before.x - after.x;
-        let dz = before.z - after.z;
-        const dl = Math.hypot(dx, dz);
-        if (dl < 1e-5) {
-          dx = -Math.sin(trail[0].h);
-          dz = -Math.cos(trail[0].h);
-        } else {
-          dx /= dl; dz /= dl;
+        const delta = Math.atan2(Math.sin(b.h - a.h), Math.cos(b.h - a.h));
+        const h = a.h + delta * f;
+        s.h = h;
+        s.rx = Math.cos(h);
+        s.rz = -Math.sin(h);
+        s.left ??= [0, 0];
+        s.right ??= [0, 0];
+        for (const key of ["left", "right"]) {
+          s[key][0] = a[key][0] + (b[key][0] - a[key][0]) * f;
+          s[key][1] = a[key][1] + (b[key][1] - a[key][1]) * f;
         }
-        // Forward (-sin h, -cos h) -> right (cos h, -sin h) = (-forward.z, forward.x)
-        samples[i].rx = -dz;
-        samples[i].rz = dx;
       }
 
       for (let arm = 0; arm < 2; arm++) {
@@ -449,27 +609,50 @@ void main() {
         const base = arm * vertsPerArm;
         for (let i = 0; i < maxPoints; i++) {
           const p = samples[i];
-          const d = length * i / (maxPoints - 1);
-          const u = d / maxLen;
-          const spread = (0.85 + 4.3 * u) * widthScale;
-          const later = Math.max(0, (u - 0.333) / 0.667);
-          const halfRibbon = (u <= 0.333
-            ? 0.34 + 0.12 * (u / 0.333)
-            : 0.46 + 1.35 * later) * widthScale;
-
-          for (let side = 0; side < 2; side++) {
-            const off = sign * (side === 0 ? Math.max(0.05, spread - halfRibbon) : spread + halfRibbon);
-            const k = base + i * 2 + side;
-            positions[k * 3] = p.x + p.rx * off;
-            positions[k * 3 + 1] = p.y;
-            positions[k * 3 + 2] = p.z + p.rz * off;
-            uvs[k * 2] = side;
+          const u = i / (maxPoints - 1);
+          const later = Math.max(0, (u - 1 / 3) / (2 / 3));
+          // Each arm opens 17.5 degrees outward from the historical sailing path.
+          let expansion = length * u * Math.tan(17.5 * Math.PI / 180.0);
+          // During tight turns, keep the inner arm from folding over itself.
+          const i0 = Math.max(0, i - 3), i1 = Math.min(maxPoints - 1, i + 3);
+          const s0 = samples[i0], s1 = samples[i1];
+          const dh = Math.atan2(Math.sin(s1.h - s0.h), Math.cos(s1.h - s0.h));
+          const span = Math.max(0.001, length * (i1 - i0) / (maxPoints - 1));
+          const inwardCurve = sign * dh / span;
+          if (inwardCurve > 0.0001) {
+            const availableRadius = Math.max(0, 0.62 / inwardCurve - 0.85 * widthScale);
+            // Smooth minimum leaves gentle turns and straight sailing unchanged.
+            const k = Math.max(0.2, shipLength * 0.12);
+            const diff = availableRadius - expansion;
+            expansion = Math.min(expansion, availableRadius) -
+              Math.max(0, k - Math.abs(diff)) ** 2 / (4 * k);
+            expansion = Math.max(0, expansion);
+          }
+          const edge = arm === 0 ? p.left : p.right;
+          const cx = edge[0] + p.rx * sign * expansion;
+          const cz = edge[1] + p.rz * sign * expansion;
+          const surface = sampleWakeSurface(cx, cz, t, ampScale, speedScale);
+          const lateralSlope = surface.gx * p.rx + surface.gz * p.rz;
+          for (let side = 0; side < across; side++) {
+            const v = side / (across - 1);
+            const k = base + i * across + side;
+            positions[k * 3] = cx;
+            positions[k * 3 + 1] = surface.y + 0.22;
+            positions[k * 3 + 2] = cz;
+            offsets[k * 2] = p.rx;
+            offsets[k * 2 + 1] = p.rz;
+            const spread = Math.tan(17.5 * Math.PI / 180.0) * sign;
+            tangents[k * 2] = -p.rz + p.rx * spread;
+            tangents[k * 2 + 1] = p.rx + p.rz * spread;
+            uvs[k * 2] = v;
             uvs[k * 2 + 1] = u;
             alphas[k] = fade;
           }
         }
       }
       geom.attributes.position.needsUpdate = true;
+      geom.attributes.aOffset.needsUpdate = true;
+      geom.attributes.aTangent.needsUpdate = true;
       geom.attributes.aUv.needsUpdate = true;
       geom.attributes.aAlpha.needsUpdate = true;
     },
@@ -557,15 +740,30 @@ function installHitFlash(mesh) {
   const mat = mesh.material;
   const flash = { value: 0 };
   const fill = { value: 0.82 };
+  const mastSway = { value: 0 };
+  const waveShade = { value: 1 };
+  mat.userData.waveShade = waveShade;
+  mat.userData.mastSway = mastSway;
   mat.userData.hitFlash = flash;
   mat.userData.shipFill = fill;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uHitFlash = flash;
+    shader.uniforms.uWaveShade = waveShade;
     shader.uniforms.uShipFill = fill;
-    shader.fragmentShader = "uniform float uHitFlash;\nuniform float uShipFill;\n" + shader.fragmentShader;
+    shader.uniforms.uMastSway = mastSway;
+    shader.vertexShader = "uniform float uMastSway;\n" + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n" +
+      "float mastWeight = smoothstep(1.0, 3.5, transformed.y);\n" +
+      "float mastAngle = uMastSway * mastWeight;\n" +
+      "float mastC = cos(mastAngle), mastS = sin(mastAngle);\n" +
+      "transformed.xy = vec2(mastC * transformed.x - mastS * (transformed.y - 1.0), 1.0 + mastS * transformed.x + mastC * (transformed.y - 1.0)) * mastWeight + transformed.xy * (1.0 - mastWeight);\n"
+    );
+    shader.fragmentShader = "uniform float uWaveShade;\nuniform float uHitFlash;\nuniform float uShipFill;\n" + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
-      "outgoingLight = mix(max(min(outgoingLight * 1.5, diffuseColor.rgb * 1.02 + vec3(0.02)), diffuseColor.rgb * uShipFill), vec3(1.0), uHitFlash);\n#include <opaque_fragment>"
+      "outgoingLight = mix(max(min(outgoingLight * 1.5, diffuseColor.rgb * 1.02 + vec3(0.02)), diffuseColor.rgb * uShipFill) * uWaveShade, vec3(1.0), uHitFlash);\n#include <opaque_fragment>"
     );
   };
   mat.customProgramCacheKey = () => "ship-hit-flash-r5";
@@ -654,7 +852,7 @@ export function createVoxelShip(scene, options = {}) {
   const lanternGlow = createLanternWaterGlow(scene, 9.2 * foamScale);
 
   // Warm stern lantern point light (driven by weather lanternIntensity in rain/storm)
-  const lanternLight = new THREE.PointLight(0xffcf70, 0.0, 26);
+  const lanternLight = new THREE.PointLight(0xffa64d, 0.0, 52);
   lanternLight.position.set(0, 3.4 * foamScale, 3.8 * foamScale);
   group.add(lanternLight);
 
@@ -663,6 +861,13 @@ export function createVoxelShip(scene, options = {}) {
   const wake = enableWake ? createDynamicWake(scene, foamScale) : null;
   const splash = enableSplash ? createSplashPool(scene) : null;
 
+  const attitude = {
+    initialized: false, lastT: 0, pitch: 0, roll: 0, pitchV: 0, rollV: 0,
+    lastTheta: 0, lastX: 0, lastZ: 0,
+    crossingT: -1, cooldown: 0, crossings: 0, plunges: 0,
+    speedScale: 1, lift: 0,
+  };
+  const buoyancyCache = { valid: false };
   let voxLoaded = false;
   let artDimensionsApplied = false;
   let disposed = false;
@@ -772,6 +977,7 @@ export function createVoxelShip(scene, options = {}) {
     boundaryWarning: false,
     collisionCount: 0,
     sprayAccum: 0,
+    get attitude() { return attitude; },
     isDragged: false,
 
     setSailLevel(lvl) {
@@ -815,9 +1021,17 @@ export function createVoxelShip(scene, options = {}) {
     get bubbles() { return bubbles; },
     resetVisuals() {
       this.flashTimer = 0;
+      buoyancyCache.valid = false;
+      hullMesh.position.set(0, 0, 0);
       this.sinkTimer = 0;
       if (hullMesh.material.userData.hitFlash) hullMesh.material.userData.hitFlash.value = 0;
       hullMesh.rotation.set(0, 0, 0);
+      hullMesh.scale.setScalar(1);
+      if (hullMesh.material.userData.mastSway) hullMesh.material.userData.mastSway.value = 0;
+      Object.assign(attitude, {
+        initialized: false, pitch: 0, roll: 0, pitchV: 0, rollV: 0,
+        crossingT: -1, cooldown: 0, crossings: 0, plunges: 0, speedScale: 1, lift: 0,
+      });
       bubbles?.clear();
       if (wake) wake.mesh.visible = true;
     },
@@ -868,7 +1082,11 @@ export function createVoxelShip(scene, options = {}) {
 
       const curSpeed = Math.hypot(this.vx, this.vz);
       const turnAuthority = 0.35 + 0.65 * Math.min(1.0, curSpeed / (cfg.vHalf * 0.85));
-      this.heading += this.rudder * cfg.maxTurnRate * handlingMult * turnAuthority * dt;
+      if (input.unstick && this.team === "enemy" && !this.isDragged) {
+        this.heading += this.rudder * cfg.maxTurnRate * handlingMult * Math.max(turnAuthority, 0.85) * dt;
+      } else {
+        this.heading += this.rudder * cfg.maxTurnRate * handlingMult * turnAuthority * dt;
+      }
 
       const sinH = Math.sin(this.heading);
       const cosH = Math.cos(this.heading);
@@ -884,15 +1102,19 @@ export function createVoxelShip(scene, options = {}) {
       const b = this.updateBuoyancy(t, weather);
       const slopeFwd = b.slopeFwd;
       const surfMod = Math.max(-0.22, Math.min(0.26, -slopeFwd * 0.95));
-      this.surfFactor = 1.0 + surfMod;
+      this.surfFactor = attitude.crossingT >= 0 ? attitude.speedScale : 1.0 + surfMod * 0.45;
       this.surfState = surfMod > 0.06 ? "顺浪加速" : (surfMod < -0.06 ? "爬浪阻力" : "平稳");
 
       let vFwd = this.vx * fwdX + this.vz * fwdZ;
       let vLat = this.vx * rightX + this.vz * rightZ;
 
       const baseTarget = this.sailLevel === 2 ? cfg.vFull : (this.sailLevel === 1 ? cfg.vHalf : 0);
-      const vTarget = baseTarget * this.windFactor * this.surfFactor * handlingMult;
-      const k = vTarget > vFwd ? cfg.kAcc : cfg.kDec;
+      let vTarget = baseTarget * this.windFactor * this.surfFactor * handlingMult;
+      if (input.reverse && this.team === "enemy" && !this.isDragged) {
+        vTarget = -Math.max(5.0, cfg.vHalf * 0.55);
+      }
+      const k = input.reverse && this.team === "enemy" && !this.isDragged
+        ? 2.5 : (vTarget > vFwd ? cfg.kAcc : cfg.kDec);
       vFwd += (vTarget - vFwd) * Math.min(1.0, k * dt);
       vLat *= Math.exp(-cfg.kLat * dt);
 
@@ -938,15 +1160,25 @@ export function createVoxelShip(scene, options = {}) {
       if (this.z >  MAP_HALF) { this.z =  MAP_HALF; if (this.vz > 0) this.vz = 0; }
 
       // Island & reef collisions (callback reports impact velocity for energy damage)
-      for (const obs of obstacles) {
+      for (const parent of obstacles) {
+        if (parent.circles && Math.hypot(this.x-parent.x,this.z-parent.z) > parent.radius + Math.max(this.radius, 8)) continue;
+        let reportedImpact = false;
+        for (const obs of obstacleCircles(parent)) {
         const near = nearestOnHull(this, obs.x, obs.z);
         const dx = near.x - obs.x;
         const dz = near.z - obs.z;
         const dist = Math.hypot(dx, dz);
         const minDist = near.r + obs.radius;
-        if (dist < minDist && dist > 1e-4) {
-          const nx = dx / dist;
-          const nz = dz / dist;
+        if (dist < minDist) {
+          let nx, nz;
+          if (dist > 1e-4) {
+            nx = dx / dist; nz = dz / dist;
+          } else {
+            const ox = this.x - parent.x, oz = this.z - parent.z;
+            const od = Math.hypot(ox, oz);
+            nx = od > 1e-4 ? ox / od : 1;
+            nz = od > 1e-4 ? oz / od : 0;
+          }
           this.x += nx * (minDist - dist);
           this.z += nz * (minDist - dist);
           const vn = this.vx * nx + this.vz * nz;
@@ -957,12 +1189,14 @@ export function createVoxelShip(scene, options = {}) {
             this.vz += j * nz;
             this.collisionCount++;
             if (options.onIslandImpact) {
-              options.onIslandImpact(this, obs, impactSpeed, obs.x + nx * obs.radius, b.y + 0.5, obs.z + nz * obs.radius);
+              if (!reportedImpact) options.onIslandImpact(this, parent, impactSpeed, obs.x + nx * obs.radius, b.y + 0.5, obs.z + nz * obs.radius);
             }
-            if (splash && impactSpeed > 3.5) {
+            if (!reportedImpact && splash && impactSpeed > 3.5) {
               splash.burst(obs.x + nx * obs.radius, b.y + 0.4, obs.z + nz * obs.radius, 18, 8.0);
             }
+            reportedImpact = true;
           }
+        }
         }
       }
 
@@ -1011,47 +1245,236 @@ export function createVoxelShip(scene, options = {}) {
       const halfLen = 3.8 * foamScale;
       const halfBeam = 1.5 * foamScale;
 
-      const bow = sampleWaveAtWorld(this.x + fwdX * halfLen, this.z + fwdZ * halfLen, t, 4, ampScale, speedScale);
-      const stern = sampleWaveAtWorld(this.x - fwdX * halfLen, this.z - fwdZ * halfLen, t, 4, ampScale, speedScale);
-      const stbd = sampleWaveAtWorld(this.x + rightX * halfBeam, this.z + rightZ * halfBeam, t, 4, ampScale, speedScale);
-      const port = sampleWaveAtWorld(this.x - rightX * halfBeam, this.z - rightZ * halfBeam, t, 4, ampScale, speedScale);
-      const center = sampleWaveAtWorld(this.x, this.z, t, 4, ampScale, speedScale);
+      const bc = buoyancyCache;
+      const distant = team !== "player" &&
+        Math.hypot(this.x - cameraWaveVisual.targetX, this.z - cameraWaveVisual.targetZ) > 100;
+      const sameWeather = bc.amp === ampScale && bc.speed === speedScale;
+      const movement = Math.hypot(this.x - bc.x, this.z - bc.z);
+      const elapsed = t - bc.t;
+      const exact = bc.valid && sameWeather && elapsed === 0 && movement === 0 && bc.heading === this.heading;
+      const reuseDistant = bc.valid && sameWeather && distant && attitude.initialized &&
+        elapsed >= 0 && elapsed < 1 / 20 && movement < 2 && Math.abs(this.heading - bc.heading) < 0.15;
+      if (!exact && !reuseDistant) {
+        const iterations = distant ? 2 : 4;
+        bc.samples = [
+          sampleWaveAtWorld(this.x + fwdX * halfLen, this.z + fwdZ * halfLen, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x - fwdX * halfLen, this.z - fwdZ * halfLen, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x + rightX * halfBeam, this.z + rightZ * halfBeam, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x - rightX * halfBeam, this.z - rightZ * halfBeam, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x, this.z, t, iterations, ampScale, speedScale),
+        ];
+        bc.valid = true; bc.t = t; bc.x = this.x; bc.z = this.z;
+        bc.heading = this.heading; bc.amp = ampScale; bc.speed = speedScale;
+      }
+      const [bow, stern, stbd, port, center] = bc.samples;
 
       const avgY = (bow.y + stern.y + stbd.y + port.y + center.y * 2.0) / 6.0;
       const slopeFwd = (bow.y - stern.y) / (halfLen * 2.0);
-      const pitch = Math.atan(slopeFwd) * 0.88;
       const heel = -this.rudder * Math.min(1, this.speed / 22) * 0.14;
       const sinkProgress = this.sinking ? Math.min(1.0, this.sinkTimer / 3.0) : 0;
       const sinkDrop = sinkProgress * sinkProgress * 6.5 + sinkProgress * 0.6;
       const tilt = THREE.MathUtils.smoothstep(sinkProgress, 0.0, 0.55);
-      const roll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 0.88 + heel + tilt * 0.78;
+      const deg = THREE.MathUtils.DEG2RAD;
+      const weatherAmount = THREE.MathUtils.clamp((ampScale - 1.0) / 0.55, 0.0, 1.0);
+      const limit = THREE.MathUtils.lerp(10.0, 18.0, weatherAmount) * deg;
+      const soft = (v, l) => l * Math.tanh(v / l);
+
+      const theta = center.primaryTheta;
+      const rawDt = t - attitude.lastT;
+      const moved = Math.hypot(this.x - attitude.lastX, this.z - attitude.lastZ);
+      const reset = !attitude.initialized || rawDt < 0 || rawDt > 1.0 || moved > 20.0;
+      const dt = reset ? 0 : rawDt;
+
+      let basePitch = Math.atan(slopeFwd) * 1.6;
+      let baseRoll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 1.6 + heel;
+
+      if (!reset && dt > 0 && !this.sinking) {
+        attitude.cooldown = Math.max(0, attitude.cooldown - dt);
+        let delta = theta - attitude.lastTheta;
+        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        const phase = Math.atan2(Math.sin(theta), Math.cos(theta));
+        const distanceToCrest = delta < 0
+          ? (phase >= 0 ? phase : phase + Math.PI * 2)
+          : (phase <= 0 ? -phase : phase + Math.PI * 2);
+        if (attitude.cooldown <= 0 && attitude.crossingT < 0 &&
+            Math.abs(delta) > 1e-6 && Math.abs(delta) < 1.5 && distanceToCrest < 0.65) {
+          attitude.crossingT = 0;
+          attitude.crossings++;
+          attitude.cooldown = 3.0;
+          attitude.plunged = false;
+        }
+      }
+
+      let crestPitch = 0;
+      let crestWeight = 0;
+      attitude.speedScale = 1;
+      if (!reset && attitude.crossingT >= 0) {
+        attitude.crossingT += dt;
+      } else if (reset) {
+        attitude.crossingT = -1;
+      }
+      const ct = attitude.crossingT;
+      if (ct >= 0) {
+        const liftAngle = THREE.MathUtils.lerp(15.0, 17.0, weatherAmount) * deg;
+        const smooth = (v) => { const q = THREE.MathUtils.clamp(v, 0, 1); return q * q * (3 - 2 * q); };
+        if (ct < 0.55) {
+          crestWeight = smooth(ct / 0.35);
+          crestPitch = liftAngle;
+          attitude.speedScale = 1 - 0.20 * smooth(ct / 0.4);
+        } else if (ct < 1.15) {
+          const q = smooth((ct - 0.55) / 0.40);
+          crestWeight = 1;
+          crestPitch = THREE.MathUtils.lerp(liftAngle, -Math.min(limit, 12 * deg), q);
+          attitude.speedScale = THREE.MathUtils.lerp(0.80, 1.16, q);
+          if (ct >= 0.73 && !attitude.plunged) {
+            attitude.plunged = true;
+            attitude.plunges++;
+            const art = hullMesh.geometry.userData.art;
+            const bowDistance = art?.hull_bounds_vox
+              ? (art.hull_bounds_vox.max_exclusive[0] - art.origin_vox[0]) * art.voxelSize
+              : halfLen;
+            if (splash && !this.sinking) {
+              for (let i = 0; i < 36; i++) {
+                const side = i % 2 === 0 ? -1 : 1;
+                const spread = 2.0 + Math.random() * 4.5;
+                const forward = Math.random() * 3.0;
+                splash.spawn(
+                  this.x + fwdX * bowDistance + rightX * side * 1.1,
+                  bow.y + 0.3,
+                  this.z + fwdZ * bowDistance + rightZ * side * 1.1,
+                  rightX * side * spread + fwdX * forward + this.vx * 0.15,
+                  6.0 + Math.random() * 6.0,
+                  rightZ * side * spread + fwdZ * forward + this.vz * 0.15,
+                  1.3 + Math.random() * 1.3,
+                  0.75 + Math.random() * 0.45
+                );
+              }
+              if (this.team === "player") audio.play("splash", 0.55);
+            }
+          }
+        } else if (ct < 1.85) {
+          const q = smooth((ct - 1.15) / 0.70);
+          crestWeight = 1 - q;
+          crestPitch = -Math.min(limit, 12 * deg);
+          attitude.speedScale = THREE.MathUtils.lerp(1.16, 1.0, q);
+        } else {
+          attitude.crossingT = -1;
+        }
+      }
+      if (this.sinking) {
+        crestWeight = 0;
+        crestPitch = 0;
+        attitude.speedScale = 1;
+      }
+
+      const normalPitch = soft(basePitch, limit);
+      const targetPitch = THREE.MathUtils.lerp(normalPitch, crestPitch, crestWeight);
+      const targetRoll = soft(baseRoll, limit);
+      if (reset) {
+        attitude.pitch = targetPitch;
+        attitude.roll = targetRoll;
+        attitude.pitchV = attitude.rollV = 0;
+        attitude.initialized = true;
+      } else if (dt > 0) {
+        const omega = Math.PI * 2 * 1.2;
+        const damping = 0.5;
+        const steps = Math.ceil(dt / (1 / 120));
+        const h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          attitude.pitchV += (omega * omega * (targetPitch - attitude.pitch) - 2 * damping * omega * attitude.pitchV) * h;
+          attitude.rollV += (omega * omega * (targetRoll - attitude.roll) - 2 * damping * omega * attitude.rollV) * h;
+          attitude.pitch += attitude.pitchV * h;
+          attitude.roll += attitude.rollV * h;
+        }
+      }
+      attitude.lastT = t;
+      attitude.lastTheta = theta;
+      attitude.lastX = this.x;
+      attitude.lastZ = this.z;
+
+      // Smooth limiting preserves spring overshoot without hard clipping.
+      const knee = (v, l) => {
+        const abs = Math.abs(v), start = l * 0.8;
+        if (abs <= start) return v;
+        return Math.sign(v) * (start + (l - start) * Math.tanh((abs - start) / (l - start)));
+      };
+      const crossingLimit = attitude.crossingT >= 0 ? 20 * deg : limit;
+      if (reset) attitude.pitchLimit = crossingLimit;
+      else if (dt > 0) {
+        attitude.pitchLimit = attitude.pitchLimit ?? limit;
+        // Raise the allowed range only when needed, and recover gradually afterwards.
+        const desired = attitude.crossingT >= 0
+          ? Math.max(limit, Math.min(20 * deg, Math.max(limit, Math.abs(crestPitch) * crestWeight + 3 * deg)))
+          : limit;
+        const rate = desired > attitude.pitchLimit ? 30 : 8;
+        attitude.pitchLimit += (desired - attitude.pitchLimit) * (1 - Math.exp(-rate * dt));
+      }
+      const pitchLimit = attitude.pitchLimit ?? limit;
+      const pitch = knee(attitude.pitch, attitude.pitch >= 0 ? pitchLimit : Math.max(limit, Math.min(pitchLimit, limit + 2 * deg)));
+      const roll = knee(attitude.roll, limit);
 
       group.position.set(this.x, avgY + 0.12 - sinkDrop, this.z);
       group.rotation.order = "YXZ";
       group.rotation.y = this.heading;
       group.rotation.x = pitch - tilt * 0.38;
-      group.rotation.z = roll;
+      group.rotation.z = roll + tilt * 0.78;
+
+      const lift = THREE.MathUtils.smoothstep(avgY, -1.0, 3.2 * ampScale);
+      if (hullMesh.material.userData.waveShade) {
+        const ph = Math.atan2(Math.sin(center.primaryTheta), Math.cos(center.primaryTheta));
+        const trough = 1.0 - THREE.MathUtils.smoothstep(avgY, -2.0 * ampScale, -0.15);
+        const front = THREE.MathUtils.smoothstep(ph, 0.15, 0.55) *
+          (1.0 - THREE.MathUtils.smoothstep(ph, 1.5, 2.3));
+        const shade = Math.max(0.125 * trough, 0.15 * front * swellPulse(t));
+        hullMesh.material.userData.waveShade.value = 1.0 - shade;
+      }
+      attitude.lift = lift;
+      // Preserve the stronger on-screen heave of the previous 35-degree camera
+      // without changing the physical wave height or the ship's origin.
+      const visual = cameraWaveVisual;
+      let compensation = 1;
+      hullMesh.position.set(0, 0, 0);
+      if (!this.sinking) {
+        const distance = Math.max(20, visual.distance);
+        const previous = distance / visual.distanceScale;
+        const sy = Math.sin(65 * deg);
+        const oldFactor = previous / Math.max(previous * 0.4, previous - avgY * sy);
+        const newFactor = distance / Math.max(distance * 0.4, distance - avgY * sy);
+        compensation = THREE.MathUtils.clamp(Math.pow(oldFactor / newFactor, 1.36), 0.75, 1.32);
+        // Apply extra heave only to the rendered hull; the pivot group stays on the wave.
+        heaveInverse.copy(group.quaternion).invert();
+        hullMesh.position.set(0, avgY * 0.10, 0).applyQuaternion(heaveInverse);
+      }
+      hullMesh.scale.setScalar(this.sinking ? 1 : (1 + 0.03 * lift) * compensation);
+      hullMesh.rotation.set(this.sinking ? 0 : pitch * 0.12, 0, this.sinking ? 0 : roll * 0.15);
+      if (hullMesh.material.userData.mastSway) {
+        hullMesh.material.userData.mastSway.value = roll * 0.30;
+      }
 
       waterlineFoam.uniforms.uTime.value = t;
       waterlineFoam.uniforms.uSpeed.value = this.speed;
       waterlineFoam.mesh.visible = group.visible && !this.sinking;
 
-      const sx = this.x + 1.15;
-      const sz = this.z + 0.85;
+      const shadowHeight = Math.max(0.0, avgY + 2.0);
+      const sx = this.x + 0.65 + shadowHeight * 0.48;
+      const sz = this.z + 0.45 + shadowHeight * 0.34;
       const bedY = getSeabedY(sx, sz);
       const waterDepth = Math.max(0.2, avgY - bedY);
-      const shadowAlpha = Math.max(0.0, 0.42 * (1.0 - Math.min(1.0, (waterDepth - 1.4) / 4.2)));
+      const depthVisibility = 1.0 - 0.72 * THREE.MathUtils.clamp((waterDepth - 1.4) / 6.0, 0.0, 1.0);
+      const shadowAlpha = Math.max(0.0, 0.42 * depthVisibility * (1.0 - 0.65 * attitude.lift));
       seabedShadow.mesh.visible = group.visible && !this.sinking && shadowAlpha > 0.02;
       seabedShadow.mesh.position.set(sx, bedY + 0.14, sz);
       seabedShadow.mesh.rotation.y = this.heading;
       seabedShadow.uniforms.uOpacity.value = shadowAlpha;
 
       // Nighttime lantern point light + additive warm glow on sea surface
-      lanternLight.intensity = this.sinking ? 0 : lanternInt * 3.8;
+      lanternLight.intensity = this.sinking ? 0 : lanternInt * 7.6;
       lanternGlow.mesh.visible = group.visible && !this.sinking && lanternInt > 0.05;
-      lanternGlow.mesh.position.set(this.x, avgY + 0.22, this.z);
-      lanternGlow.uniforms.uIntensity.value = lanternInt * 0.92;
+      lanternGlow.mesh.position.set(this.x, avgY + 0.65, this.z);
+      lanternGlow.uniforms.uIntensity.value = lanternInt * 1.84;
       lanternGlow.uniforms.uTime.value = t;
+      lanternGlow.uniforms.uAmpScale.value = weather?.ampScale ?? 1;
+      lanternGlow.uniforms.uSpeedScale.value = weather?.speedScale ?? 1;
 
       return { y: avgY, pitch, roll, slopeFwd, centerWave: center };
     },

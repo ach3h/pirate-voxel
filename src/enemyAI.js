@@ -1,3 +1,5 @@
+import { navigateEnemy } from "./enemyNavigation.js";
+import { obstacleContains } from "./hullCollision.js";
 import { hullContact } from "./hullCollision.js";
 import { createVoxelShip } from "./ship.js";
 import { audio } from "./audio.js";
@@ -160,41 +162,42 @@ export function createBattleManager(scene, combat, callbacks = {}) {
         sail = 1;
       }
 
-      // 2) Obstacle avoidance
-      const sinH = Math.sin(enemy.heading);
-      const cosH = Math.cos(enemy.heading);
-      const fwdX = -sinH;
-      const fwdZ = -cosH;
-      for (const obs of obstacles) {
-        const ox = obs.x - enemy.x;
-        const oz = obs.z - enemy.z;
-        const od = Math.hypot(ox, oz);
-        if (od < obs.radius + enemy.radius + 10.0) {
-          const dotF = ox * fwdX + oz * fwdZ;
-          if (dotF > 0) {
-            const cross = fwdX * oz - fwdZ * ox;
-            desiredHeading = enemy.heading + (cross >= 0 ? -0.9 : 0.9);
-          }
-        }
-      }
-
       // 3) Broadside firing when player is near port or starboard arc within range
       if (dist <= 31.0 && !playerShip.sinking && !playerShip.dead) {
+        let landBetween = false;
+        for (const o of obstacles) {
+          const rx = playerShip.x - enemy.x, rz = playerShip.z - enemy.z;
+          const len2 = rx * rx + rz * rz;
+          const q = len2 > 0 ? Math.max(0, Math.min(1, ((o.x-enemy.x)*rx+(o.z-enemy.z)*rz)/len2)) : 0;
+          if (Math.hypot(enemy.x+rx*q-o.x, enemy.z+rz*q-o.z) > o.radius) continue;
+          for (let k=1; k<8; k++) {
+            if (obstacleContains(o, enemy.x+rx*k/8, enemy.z+rz*k/8)) { landBetween=true; break; }
+          }
+          if (landBetween) break;
+        }
         const rightX = Math.cos(enemy.heading);
         const rightZ = -Math.sin(enemy.heading);
         const nx = dx / dist;
         const nz = dz / dist;
         const sideDot = nx * rightX + nz * rightZ;
-        if (sideDot > 0.72) {
+        if (!landBetween && sideDot > 0.72) {
           combat.fireBroadside(enemy, +1);
-        } else if (sideDot < -0.72) {
+        } else if (!landBetween && sideDot < -0.72) {
           combat.fireBroadside(enemy, -1);
         }
       }
     }
 
+    // Navigation also applies near map boundaries.
+    const navDistance = enemy.turnAroundActive ? 40 :
+      Math.max(26, Math.min(60, Math.hypot(playerShip.x - enemy.x, playerShip.z - enemy.z)));
+    const targetX = enemy.x - Math.sin(desiredHeading) * navDistance;
+    const targetZ = enemy.z - Math.cos(desiredHeading) * navDistance;
+    const nav = navigateEnemy(enemy, dt, desiredHeading, sail, obstacles, targetX, targetZ);
+    desiredHeading = nav.heading;
+    sail = nav.sail;
     const diff = wrapAngle(desiredHeading - enemy.heading);
-    const input = { left: diff > 0.10, right: diff < -0.10 };
+    const input = { left: diff > 0.10, right: diff < -0.10, reverse: nav.reverse, unstick: nav.reverse };
     enemy.setSailLevel(sail);
     enemy.stepPhysics(dt, input, obstacles, t, weather, {
       onIslandImpact: (s, obs, impactSpd, hx, hy, hz) => {

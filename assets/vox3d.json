@@ -17,10 +17,10 @@
       "file": "vox/ships/ship_player.vox",
       "size_xyz": [
         84,
-        30,
-        63
+        31,
+        66
       ],
-      "voxels": 17911,
+      "voxels": 17908,
       "title": "玩家船·三桅瑙船",
       "origin_vox": [
         36.5,
@@ -32,13 +32,23 @@
       "hull_beam_vox": 23,
       "hull_length_world": 107.2,
       "hull_beam_world": 36.8,
-      "height_above_water_vox": 60,
+      "height_above_water_vox": 63,
       "forward": "+X",
       "sails": "white_red_edge",
       "flag": "red",
       "previews": [
         "preview/vox_ship_player_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          4
+        ],
+        "max_exclusive": [
+          70,
+          27
+        ]
+      },
       "rig": "三桅：前桅、主桅各两层横帆；后桅一面三角斜帆（lateen）；两层船尾楼",
       "mast_count": 3,
       "stern_castle_tiers": 2,
@@ -55,29 +65,33 @@
           21
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          4
+      "previous_r5": {
+        "size_xyz": [
+          84,
+          30,
+          63
         ],
-        "max_exclusive": [
-          70,
-          27
+        "origin_vox": [
+          36.5,
+          15.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": false,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     },
     "ship_enemy_sloop": {
       "file": "vox/ships/ship_enemy_sloop.vox",
       "size_xyz": [
         59,
-        20,
+        21,
         43
       ],
-      "voxels": 3714,
+      "voxels": 3375,
       "title": "敌船·单桅快船",
       "origin_vox": [
         25.5,
-        12.5,
+        8.5,
         3.0
       ],
       "waterline_z": 3,
@@ -92,6 +106,16 @@
       "previews": [
         "preview/vox_ship_enemy_sloop_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          2
+        ],
+        "max_exclusive": [
+          48,
+          15
+        ]
+      },
       "rig": "单桅：一面大纵帆；低干舷、细长船身，无船尾楼",
       "mast_count": 1,
       "stern_castle_tiers": 0,
@@ -99,38 +123,42 @@
       "lanterns_vox": [
         [
           1,
-          10,
+          6,
           9
         ],
         [
           1,
-          14,
+          10,
           9
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          6
+      "previous_r5": {
+        "size_xyz": [
+          59,
+          20,
+          43
         ],
-        "max_exclusive": [
-          48,
-          19
+        "origin_vox": [
+          25.5,
+          12.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": true,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     },
     "ship_enemy_brig": {
       "file": "vox/ships/ship_enemy_brig.vox",
       "size_xyz": [
         72,
-        25,
+        27,
         53
       ],
-      "voxels": 8593,
+      "voxels": 8378,
       "title": "敌船·双桅布里甘廷",
       "origin_vox": [
         31.0,
-        13.5,
+        12.5,
         3.0
       ],
       "waterline_z": 3,
@@ -145,6 +173,16 @@
       "previews": [
         "preview/vox_ship_enemy_brig_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          4
+        ],
+        "max_exclusive": [
+          59,
+          21
+        ]
+      },
       "rig": "双桅：前桅两层横帆，主桅一面大纵帆；单层低船尾楼",
       "mast_count": 2,
       "stern_castle_tiers": 1,
@@ -152,38 +190,42 @@
       "lanterns_vox": [
         [
           1,
-          9,
+          8,
           14
         ],
         [
           1,
-          17,
+          16,
           14
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          5
+      "previous_r5": {
+        "size_xyz": [
+          72,
+          25,
+          53
         ],
-        "max_exclusive": [
-          59,
-          22
+        "origin_vox": [
+          31.0,
+          13.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": true,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     },
     "ship_enemy_warship": {
       "file": "vox/ships/ship_enemy_warship.vox",
       "size_xyz": [
         99,
-        35,
-        74
+        37,
+        77
       ],
-      "voxels": 35509,
+      "voxels": 36014,
       "title": "敌船·三桅黑帆战舰",
       "origin_vox": [
         42.5,
-        17.5,
+        18.5,
         3.0
       ],
       "waterline_z": 3,
@@ -191,13 +233,23 @@
       "hull_beam_vox": 29,
       "hull_length_world": 128.0,
       "hull_beam_world": 46.4,
-      "height_above_water_vox": 71,
+      "height_above_water_vox": 74,
       "forward": "+X",
       "sails": "black",
       "flag": "black_red",
       "previews": [
         "preview/vox_ship_enemy_warship_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          4
+        ],
+        "max_exclusive": [
+          83,
+          33
+        ]
+      },
       "rig": "三桅黑帆：前桅、主桅各两层横帆，后桅纵帆；双排炮门；三层高船尾楼",
       "mast_count": 3,
       "stern_castle_tiers": 3,
@@ -205,30 +257,34 @@
       "lanterns_vox": [
         [
           1,
-          7,
+          8,
           29
         ],
         [
           1,
-          27,
+          28,
           29
         ],
         [
           2,
-          17,
+          18,
           30
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          3
+      "previous_r5": {
+        "size_xyz": [
+          99,
+          35,
+          74
         ],
-        "max_exclusive": [
-          83,
-          32
+        "origin_vox": [
+          42.5,
+          18.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": false,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     }
   },
   "seabed": {
@@ -630,6 +686,86 @@
       ],
       "usage": "+X 对齐飞行方向；尾端原点连接锁链末端；刃面位于 XY 平面。",
       "voxel_to_three": 0.16000000000000003
+    },
+    "palm_tree": {
+      "file": "vox/props/palm_tree.vox",
+      "size_xyz": [
+        16,
+        14,
+        15
+      ],
+      "voxels": 161,
+      "note": "弯曲棕榈树，五片舒展的下垂叶片",
+      "origin_vox": [
+        4.5,
+        7.5,
+        0.0
+      ],
+      "origin_note": "底部中心；放置于地表",
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "unit_note": "1 体素 = 0.32 Three 单位，与 3D 岛屿相同",
+      "axis_mode": "prop"
+    },
+    "jungle_tree": {
+      "file": "vox/props/jungle_tree.vox",
+      "size_xyz": [
+        13,
+        11,
+        14
+      ],
+      "voxels": 482,
+      "note": "阔叶丛林树",
+      "origin_vox": [
+        6.5,
+        5.5,
+        0.0
+      ],
+      "origin_note": "底部中心；放置于地表",
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "unit_note": "1 体素 = 0.32 Three 单位，与 3D 岛屿相同",
+      "axis_mode": "prop"
+    },
+    "island_rock_small": {
+      "file": "vox/props/island_rock_small.vox",
+      "size_xyz": [
+        9,
+        6,
+        5
+      ],
+      "voxels": 148,
+      "note": "小型岸边岩石组",
+      "origin_vox": [
+        4.0,
+        3.0,
+        0.0
+      ],
+      "origin_note": "底部中心；放置于地表",
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "unit_note": "1 体素 = 0.32 Three 单位，与 3D 岛屿相同",
+      "axis_mode": "prop"
+    },
+    "island_rock_large": {
+      "file": "vox/props/island_rock_large.vox",
+      "size_xyz": [
+        12,
+        10,
+        11
+      ],
+      "voxels": 549,
+      "note": "顶部带苔藓的大型岩石",
+      "origin_vox": [
+        4.5,
+        4.5,
+        0.0
+      ],
+      "origin_note": "底部中心；放置于地表",
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "unit_note": "1 体素 = 0.32 Three 单位，与 3D 岛屿相同",
+      "axis_mode": "prop"
     }
   },
   "sea3d": {
@@ -805,6 +941,1013 @@
     "preview/vox_compare_ship_enemy_brig.png",
     "preview/vox_compare_ship_enemy_warship.png",
     "preview/vox_topdown65_px3.png",
+    "preview/vox_topdown65_v2.png",
     "preview/vox_props.png"
-  ]
+  ],
+  "origin_note": "帆装 v2 改变了船只包围盒，部分 origin_vox 随之变化。船体本身、原点定义和水线 z=3 不变。加载时使用 origin_vox，不要使用包围盒中心。",
+  "islands": {
+    "island_sandbar": {
+      "file": "vox/islands/island_sandbar.vox",
+      "size_xyz": [
+        44,
+        31,
+        10
+      ],
+      "voxels": 3714,
+      "title": "小沙洲",
+      "note": "狭长弯曲的小沙洲，带漂木、贝壳和少量礁石",
+      "origin_vox": [
+        21.5,
+        14.5,
+        4.0
+      ],
+      "origin_note": "岛屿平面中心与静止水面的交点；加载后对齐岛屿世界坐标 (x, 0, z)",
+      "waterline_z": 4,
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "voxel_to_world": 3.1999999999999997,
+      "unit_note": "1 岛屿体素 = 0.32 Three 单位 = 2 个船体素（0.16）",
+      "collision": {
+        "enclosing_radius_three": 5.929,
+        "equivalent_radius_three": 3.353,
+        "circles": [
+          {
+            "offset_vox": [
+              0.0,
+              2.0
+            ],
+            "radius_vox": 7.21,
+            "offset_three": [
+              0.0,
+              0.64
+            ],
+            "radius_three": 2.308
+          },
+          {
+            "offset_vox": [
+              10.0,
+              -4.0
+            ],
+            "radius_vox": 4.47,
+            "offset_three": [
+              3.2,
+              -1.28
+            ],
+            "radius_three": 1.431
+          },
+          {
+            "offset_vox": [
+              -8.0,
+              -1.0
+            ],
+            "radius_vox": 4.47,
+            "offset_three": [
+              -2.56,
+              -0.32
+            ],
+            "radius_three": 1.431
+          },
+          {
+            "offset_vox": [
+              -14.0,
+              -2.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              -4.48,
+              -0.64
+            ],
+            "radius_three": 0.716
+          },
+          {
+            "offset_vox": [
+              15.0,
+              -5.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              4.8,
+              -1.6
+            ],
+            "radius_three": 0.716
+          },
+          {
+            "offset_vox": [
+              4.0,
+              -5.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              1.28,
+              -1.6
+            ],
+            "radius_three": 0.716
+          },
+          {
+            "offset_vox": [
+              7.0,
+              0.0
+            ],
+            "radius_vox": 3.61,
+            "offset_three": [
+              2.24,
+              0.0
+            ],
+            "radius_three": 1.154
+          },
+          {
+            "offset_vox": [
+              -4.0,
+              -5.0
+            ],
+            "radius_vox": 1.5,
+            "offset_three": [
+              -1.28,
+              -1.6
+            ],
+            "radius_three": 0.48
+          }
+        ],
+        "note": "建议直接使用 circles 多圆碰撞；若只改一个 radius，使用 equivalent_radius_three 较贴合，enclosing_radius_three 最保守。",
+        "coverage": 0.936
+      },
+      "placements": [
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            13.5,
+            15.5,
+            5.0
+          ],
+          "rotation_quarters": 2
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            35.5,
+            7.5,
+            4.0
+          ],
+          "rotation_quarters": 2
+        }
+      ],
+      "axis_mode": "prop",
+      "size_three": [
+        14.08,
+        9.92,
+        3.2
+      ],
+      "shore_map": {
+        "size": [
+          96,
+          83
+        ],
+        "origin_px": [
+          47.5,
+          40.5
+        ],
+        "texel_to_three": 0.32,
+        "max_distance_three": 8.0,
+        "channels": "R=陆地向外距离/8；G=陆地遮罩；B=陆地向内距离/8；A=255",
+        "orientation": "PNG 列向右为 +X，行向下为 +Y；与对应岛屿 .vox 的 origin_vox 对齐",
+        "file": "vox/islands/island_sandbar_shore.png"
+      },
+      "preview": "preview/islands_v2.png"
+    },
+    "island_palm": {
+      "file": "vox/islands/island_palm.vox",
+      "size_xyz": [
+        61,
+        43,
+        24
+      ],
+      "voxels": 11452,
+      "title": "棕榈中岛",
+      "note": "不规则沙滩环绕草地，中央缓坡，四棵弯曲棕榈树",
+      "origin_vox": [
+        29.5,
+        21.5,
+        4.0
+      ],
+      "origin_note": "岛屿平面中心与静止水面的交点；加载后对齐岛屿世界坐标 (x, 0, z)",
+      "waterline_z": 4,
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "voxel_to_world": 3.1999999999999997,
+      "unit_note": "1 岛屿体素 = 0.32 Three 单位 = 2 个船体素（0.16）",
+      "collision": {
+        "enclosing_radius_three": 8.063,
+        "equivalent_radius_three": 5.777,
+        "circles": [
+          {
+            "offset_vox": [
+              -5.0,
+              -1.0
+            ],
+            "radius_vox": 14.0,
+            "offset_three": [
+              -1.6,
+              -0.32
+            ],
+            "radius_three": 4.48
+          },
+          {
+            "offset_vox": [
+              11.0,
+              0.0
+            ],
+            "radius_vox": 9.9,
+            "offset_three": [
+              3.52,
+              0.0
+            ],
+            "radius_three": 3.168
+          },
+          {
+            "offset_vox": [
+              -18.0,
+              -7.0
+            ],
+            "radius_vox": 5.0,
+            "offset_three": [
+              -5.76,
+              -2.24
+            ],
+            "radius_three": 1.6
+          },
+          {
+            "offset_vox": [
+              20.0,
+              -5.0
+            ],
+            "radius_vox": 3.61,
+            "offset_three": [
+              6.4,
+              -1.6
+            ],
+            "radius_three": 1.154
+          },
+          {
+            "offset_vox": [
+              -19.0,
+              0.0
+            ],
+            "radius_vox": 3.0,
+            "offset_three": [
+              -6.08,
+              0.0
+            ],
+            "radius_three": 0.96
+          },
+          {
+            "offset_vox": [
+              -16.0,
+              8.0
+            ],
+            "radius_vox": 2.83,
+            "offset_three": [
+              -5.12,
+              2.56
+            ],
+            "radius_three": 0.905
+          },
+          {
+            "offset_vox": [
+              21.0,
+              -1.0
+            ],
+            "radius_vox": 3.0,
+            "offset_three": [
+              6.72,
+              -0.32
+            ],
+            "radius_three": 0.96
+          },
+          {
+            "offset_vox": [
+              -11.0,
+              12.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              -3.52,
+              3.84
+            ],
+            "radius_three": 0.716
+          },
+          {
+            "offset_vox": [
+              -6.0,
+              13.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              -1.92,
+              4.16
+            ],
+            "radius_three": 0.716
+          },
+          {
+            "offset_vox": [
+              9.0,
+              10.0
+            ],
+            "radius_vox": 2.0,
+            "offset_three": [
+              2.88,
+              3.2
+            ],
+            "radius_three": 0.64
+          },
+          {
+            "offset_vox": [
+              13.0,
+              10.0
+            ],
+            "radius_vox": 2.0,
+            "offset_three": [
+              4.16,
+              3.2
+            ],
+            "radius_three": 0.64
+          }
+        ],
+        "note": "建议直接使用 circles 多圆碰撞；若只改一个 radius，使用 equivalent_radius_three 较贴合，enclosing_radius_three 最保守。",
+        "coverage": 0.947
+      },
+      "placements": [
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            34.5,
+            20.5,
+            10.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            18.5,
+            16.5,
+            8.0
+          ],
+          "rotation_quarters": 2
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            30.5,
+            11.5,
+            7.0
+          ],
+          "rotation_quarters": 2
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            42.5,
+            24.5,
+            8.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            19.5,
+            27.5,
+            8.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            48.5,
+            25.5,
+            5.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            12.5,
+            30.5,
+            5.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            11.5,
+            25.5,
+            6.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            37.5,
+            31.5,
+            5.0
+          ],
+          "rotation_quarters": 1
+        }
+      ],
+      "axis_mode": "prop",
+      "size_three": [
+        19.52,
+        13.76,
+        7.68
+      ],
+      "shore_map": {
+        "size": [
+          113,
+          95
+        ],
+        "origin_px": [
+          55.5,
+          47.5
+        ],
+        "texel_to_three": 0.32,
+        "max_distance_three": 8.0,
+        "channels": "R=陆地向外距离/8；G=陆地遮罩；B=陆地向内距离/8；A=255",
+        "orientation": "PNG 列向右为 +X，行向下为 +Y；与对应岛屿 .vox 的 origin_vox 对齐",
+        "file": "vox/islands/island_palm_shore.png"
+      },
+      "preview": "preview/islands_v2.png"
+    },
+    "island_cliff": {
+      "file": "vox/islands/island_cliff.vox",
+      "size_xyz": [
+        58,
+        45,
+        30
+      ],
+      "voxels": 16528,
+      "title": "岩石崖岛",
+      "note": "一侧为陡峭层状岩崖，另一侧有小沙滩，顶部覆草",
+      "origin_vox": [
+        26.5,
+        22.5,
+        4.0
+      ],
+      "origin_note": "岛屿平面中心与静止水面的交点；加载后对齐岛屿世界坐标 (x, 0, z)",
+      "waterline_z": 4,
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "voxel_to_world": 3.1999999999999997,
+      "unit_note": "1 岛屿体素 = 0.32 Three 单位 = 2 个船体素（0.16）",
+      "collision": {
+        "enclosing_radius_three": 7.9,
+        "equivalent_radius_three": 5.908,
+        "circles": [
+          {
+            "offset_vox": [
+              -3.0,
+              0.0
+            ],
+            "radius_vox": 15.52,
+            "offset_three": [
+              -0.96,
+              0.0
+            ],
+            "radius_three": 4.968
+          },
+          {
+            "offset_vox": [
+              13.0,
+              -1.0
+            ],
+            "radius_vox": 9.22,
+            "offset_three": [
+              4.16,
+              -0.32
+            ],
+            "radius_three": 2.95
+          },
+          {
+            "offset_vox": [
+              -16.0,
+              -9.0
+            ],
+            "radius_vox": 4.12,
+            "offset_three": [
+              -5.12,
+              -2.88
+            ],
+            "radius_three": 1.319
+          },
+          {
+            "offset_vox": [
+              8.0,
+              11.0
+            ],
+            "radius_vox": 3.61,
+            "offset_three": [
+              2.56,
+              3.52
+            ],
+            "radius_three": 1.154
+          },
+          {
+            "offset_vox": [
+              -19.0,
+              -5.0
+            ],
+            "radius_vox": 2.83,
+            "offset_three": [
+              -6.08,
+              -1.6
+            ],
+            "radius_three": 0.905
+          },
+          {
+            "offset_vox": [
+              -14.0,
+              11.0
+            ],
+            "radius_vox": 2.83,
+            "offset_three": [
+              -4.48,
+              3.52
+            ],
+            "radius_three": 0.905
+          },
+          {
+            "offset_vox": [
+              13.0,
+              9.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              4.16,
+              2.88
+            ],
+            "radius_three": 0.716
+          }
+        ],
+        "note": "建议直接使用 circles 多圆碰撞；若只改一个 radius，使用 equivalent_radius_three 较贴合，enclosing_radius_three 最保守。",
+        "coverage": 0.938
+      },
+      "placements": [
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            16.5,
+            26.5,
+            15.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            36.5,
+            15.5,
+            15.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_large",
+          "position_vox": [
+            12.5,
+            32.5,
+            13.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "island_rock_large",
+          "position_vox": [
+            12.5,
+            14.5,
+            8.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            12.5,
+            19.5,
+            7.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            25.5,
+            35.5,
+            13.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            23.5,
+            8.5,
+            6.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            30.5,
+            9.5,
+            4.0
+          ],
+          "rotation_quarters": 1
+        }
+      ],
+      "axis_mode": "prop",
+      "size_three": [
+        18.56,
+        14.4,
+        9.6
+      ],
+      "shore_map": {
+        "size": [
+          110,
+          97
+        ],
+        "origin_px": [
+          52.5,
+          48.5
+        ],
+        "texel_to_three": 0.32,
+        "max_distance_three": 8.0,
+        "channels": "R=陆地向外距离/8；G=陆地遮罩；B=陆地向内距离/8；A=255",
+        "orientation": "PNG 列向右为 +X，行向下为 +Y；与对应岛屿 .vox 的 origin_vox 对齐",
+        "file": "vox/islands/island_cliff_shore.png"
+      },
+      "preview": "preview/islands_v2.png"
+    },
+    "island_jungle": {
+      "file": "vox/islands/island_jungle.vox",
+      "size_xyz": [
+        75,
+        54,
+        28
+      ],
+      "voxels": 25414,
+      "title": "丛林大岛",
+      "note": "双峰丘陵、茂密阔叶树和棕榈树，岸边有海湾与岩石",
+      "origin_vox": [
+        36.5,
+        28.5,
+        4.0
+      ],
+      "origin_note": "岛屿平面中心与静止水面的交点；加载后对齐岛屿世界坐标 (x, 0, z)",
+      "waterline_z": 4,
+      "forward": "+X",
+      "voxel_to_three": 0.32,
+      "voxel_to_world": 3.1999999999999997,
+      "unit_note": "1 岛屿体素 = 0.32 Three 单位 = 2 个船体素（0.16）",
+      "collision": {
+        "enclosing_radius_three": 10.465,
+        "equivalent_radius_three": 7.751,
+        "circles": [
+          {
+            "offset_vox": [
+              -10.0,
+              -2.0
+            ],
+            "radius_vox": 18.11,
+            "offset_three": [
+              -3.2,
+              -0.64
+            ],
+            "radius_three": 5.795
+          },
+          {
+            "offset_vox": [
+              15.0,
+              2.0
+            ],
+            "radius_vox": 14.87,
+            "offset_three": [
+              4.8,
+              0.64
+            ],
+            "radius_three": 4.757
+          },
+          {
+            "offset_vox": [
+              -25.0,
+              -13.0
+            ],
+            "radius_vox": 4.24,
+            "offset_three": [
+              -8.0,
+              -4.16
+            ],
+            "radius_three": 1.358
+          },
+          {
+            "offset_vox": [
+              5.0,
+              -13.0
+            ],
+            "radius_vox": 4.0,
+            "offset_three": [
+              1.6,
+              -4.16
+            ],
+            "radius_three": 1.28
+          },
+          {
+            "offset_vox": [
+              28.0,
+              -6.0
+            ],
+            "radius_vox": 2.24,
+            "offset_three": [
+              8.96,
+              -1.92
+            ],
+            "radius_three": 0.716
+          },
+          {
+            "offset_vox": [
+              3.0,
+              11.0
+            ],
+            "radius_vox": 3.16,
+            "offset_three": [
+              0.96,
+              3.52
+            ],
+            "radius_three": 1.012
+          },
+          {
+            "offset_vox": [
+              -22.0,
+              -16.0
+            ],
+            "radius_vox": 2.83,
+            "offset_three": [
+              -7.04,
+              -5.12
+            ],
+            "radius_three": 0.905
+          },
+          {
+            "offset_vox": [
+              30.0,
+              -2.0
+            ],
+            "radius_vox": 2.0,
+            "offset_three": [
+              9.6,
+              -0.64
+            ],
+            "radius_three": 0.64
+          },
+          {
+            "offset_vox": [
+              30.0,
+              3.0
+            ],
+            "radius_vox": 2.0,
+            "offset_three": [
+              9.6,
+              0.96
+            ],
+            "radius_three": 0.64
+          },
+          {
+            "offset_vox": [
+              -11.0,
+              17.0
+            ],
+            "radius_vox": 2.0,
+            "offset_three": [
+              -3.52,
+              5.44
+            ],
+            "radius_three": 0.64
+          }
+        ],
+        "note": "建议直接使用 circles 多圆碰撞；若只改一个 radius，使用 equivalent_radius_three 较贴合，enclosing_radius_three 最保守。",
+        "coverage": 0.938
+      },
+      "placements": [
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            27.5,
+            30.5,
+            10.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            18.5,
+            30.5,
+            10.0
+          ],
+          "rotation_quarters": 2
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            60.5,
+            30.5,
+            8.0
+          ],
+          "rotation_quarters": 2
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            21.5,
+            16.5,
+            10.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            42.5,
+            19.5,
+            10.0
+          ],
+          "rotation_quarters": 2
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            51.5,
+            28.5,
+            12.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            54.5,
+            38.5,
+            8.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            41.5,
+            29.5,
+            12.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "jungle_tree",
+          "position_vox": [
+            32.5,
+            20.5,
+            14.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            11.5,
+            19.5,
+            8.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            30.5,
+            39.5,
+            10.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            22.5,
+            41.5,
+            9.0
+          ],
+          "rotation_quarters": 0
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            42.5,
+            38.5,
+            8.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "palm_tree",
+          "position_vox": [
+            56.5,
+            21.5,
+            8.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_large",
+          "position_vox": [
+            36.5,
+            10.5,
+            4.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            12.5,
+            28.5,
+            7.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            66.5,
+            22.5,
+            4.0
+          ],
+          "rotation_quarters": 1
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            51.5,
+            45.5,
+            5.0
+          ],
+          "rotation_quarters": 3
+        },
+        {
+          "prop": "island_rock_small",
+          "position_vox": [
+            16.5,
+            11.5,
+            6.0
+          ],
+          "rotation_quarters": 3
+        }
+      ],
+      "axis_mode": "prop",
+      "size_three": [
+        24.0,
+        17.28,
+        8.96
+      ],
+      "shore_map": {
+        "size": [
+          127,
+          106
+        ],
+        "origin_px": [
+          62.5,
+          54.5
+        ],
+        "texel_to_three": 0.32,
+        "max_distance_three": 8.0,
+        "channels": "R=陆地向外距离/8；G=陆地遮罩；B=陆地向内距离/8；A=255",
+        "orientation": "PNG 列向右为 +X，行向下为 +Y；与对应岛屿 .vox 的 origin_vox 对齐",
+        "file": "vox/islands/island_jungle_shore.png"
+      },
+      "preview": "preview/islands_v2.png"
+    }
+  },
+  "island_assignment": {
+    "101": "island_palm",
+    "202": "island_cliff",
+    "303": "island_sandbar",
+    "404": "island_cliff",
+    "505": "island_palm",
+    "606": "island_jungle",
+    "1111": "island_palm",
+    "1212": "island_jungle",
+    "1313": "island_cliff",
+    "1414": "island_sandbar"
+  },
+  "island_assignment_note": "键为 game/src/islands.js 中 OBSTACLE_DEFS 的 seed；仅替换 type=island，4 处 reef 保留原样。"
 }

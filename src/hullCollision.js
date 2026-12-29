@@ -80,3 +80,42 @@ export function hullContact(a, b) {
   }
   return { nx: dx, nz: dz, overlap: A.r + B.r - dist };
 }
+
+
+// All components are in world coordinates. Reefs retain their original single circle.
+export function obstacleCircles(o) {
+  return o.circles || [o];
+}
+
+export function obstacleContains(o, x, z, margin = 0) {
+  if (!o.circles) return Math.hypot(x - o.x, z - o.z) <= o.radius + margin;
+  const limit = o.radius + margin;
+  const dx = x - o.x, dz = z - o.z;
+  if (dx * dx + dz * dz > limit * limit) return false;
+  for (const c of o.circles) {
+    const cx = x - c.x, cz = z - c.z, r = c.radius + margin;
+    if (cx * cx + cz * cz <= r * r) return true;
+  }
+  return false;
+}
+
+const flattened = new WeakMap();
+let obstacleVersion = 0;
+export function invalidateObstacleCircles() { obstacleVersion++; }
+
+export function flattenObstacles(obstacles) {
+  if (!obstacles) return obstacles;
+  const old = flattened.get(obstacles);
+  if (old && old.version === obstacleVersion && old.length === obstacles.length) return old.list;
+  let compound = false;
+  const list = [];
+  for (const o of obstacles) {
+    if (o.circles) {
+      compound = true;
+      for (const c of o.circles) list.push(c);
+    } else list.push(o);
+  }
+  const result = compound ? list : obstacles;
+  flattened.set(obstacles, { version: obstacleVersion, length: obstacles.length, list: result });
+  return result;
+}

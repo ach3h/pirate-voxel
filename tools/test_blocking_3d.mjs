@@ -1,4 +1,4 @@
-import { sampleWaveAtWorld } from "../src/waves.js";
+import { sampleWaveAtWorld, setWaveWeather } from "../src/waves.js";
 import { CANNON_CFG, WEATHER_CONFIGS, MAP_HALF } from "../src/balance.js";
 
 function mulberry32(seed) {
@@ -11,6 +11,7 @@ function mulberry32(seed) {
 }
 
 export function runBlockingTest(weather, shots = 2000, seed = 20261229) {
+  setWaveWeather(weather.id);
   const rng = mulberry32(seed);
   let blocked = 0;
   const dt = (1 / 60) / CANNON_CFG.substeps;
@@ -50,7 +51,7 @@ export function runBlockingTest(weather, shots = 2000, seed = 20261229) {
         }
         if (y <= w.y) break;
       }
-      if (y < -8.0) break;
+      if (y < -20.0) break;
     }
   }
   const rate = blocked / shots;

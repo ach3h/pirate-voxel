@@ -13,8 +13,9 @@ const FACES = [
 /**
  * Fast face-culled vertex-colored BufferGeometry builder from integer voxel array [{x, y, z, color}].
  */
-export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) {
+export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0], merge = false) {
   if (!voxels.length) return new THREE.BufferGeometry();
+  if (merge) return buildMergedVoxelGeometry(voxels, voxelSize, pivot, merge === "uniform");
 
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -83,18 +84,144 @@ export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) 
   return geom;
 }
 
-const voxCache = new Map();
-const manifestPromise = fetch("./assets/vox3d.json", { cache: "no-cache" })
-  .then((r) => r.ok ? r.json() : null)
-  .catch(() => null);
+// Merge coplanar, equally colored exposed voxel faces. The surface is unchanged.
+function buildMergedVoxelGeometry(voxels, voxelSize, pivot, ignoreColors = false) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const v of voxels) {
+    const c = [v.x, v.y, v.z];
+    for (let k = 0; k < 3; k++) {
+      if (c[k] < min[k]) min[k] = c[k];
+      if (c[k] > max[k]) max[k] = c[k];
+    }
+  }
+  const dims = max.map((v, k) => v - min[k] + 1);
+  const volume = dims[0] * dims[1] * dims[2];
+  const colors = new Int32Array(volume).fill(-1);
+  const index = (x, y, z) => x + y * dims[0] + z * dims[0] * dims[1];
+  for (const v of voxels) colors[index(v.x - min[0], v.y - min[1], v.z - min[2])] = v.color;
 
+  const positions = [], normals = [], outColors = [], indices = [];
+  const rgb = new Map();
+  const tmp = new THREE.Color();
+  let count = 0;
+  for (const f of FACES) {
+    const axis = f.dir[0] !== 0 ? 0 : f.dir[1] !== 0 ? 1 : 2;
+    const u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const mask = new Int32Array(dims[u] * dims[v]);
+    for (let plane = 0; plane < dims[axis]; plane++) {
+      for (let j = 0; j < dims[v]; j++) {
+        for (let i = 0; i < dims[u]; i++) {
+          const c = [0, 0, 0];
+          c[axis] = plane; c[u] = i; c[v] = j;
+          const col = colors[index(c[0], c[1], c[2])];
+          let value = -1;
+          if (col !== -1) {
+            const n = plane + f.dir[axis];
+            if (n < 0 || n >= dims[axis]) value = ignoreColors ? 0xffffff : col;
+            else {
+              c[axis] = n;
+              if (colors[index(c[0], c[1], c[2])] === -1) value = ignoreColors ? 0xffffff : col;
+            }
+          }
+          mask[i + j * dims[u]] = value;
+        }
+      }
+      for (let j = 0; j < dims[v]; j++) {
+        for (let i = 0; i < dims[u];) {
+          const col = mask[i + j * dims[u]];
+          if (col === -1) { i++; continue; }
+          let width = 1;
+          while (i + width < dims[u] && mask[i + width + j * dims[u]] === col) width++;
+          let height = 1;
+          outer: while (j + height < dims[v]) {
+            for (let k = 0; k < width; k++) {
+              if (mask[i + k + (j + height) * dims[u]] !== col) break outer;
+            }
+            height++;
+          }
+          for (let y = 0; y < height; y++)
+            for (let x = 0; x < width; x++) mask[i + x + (j + y) * dims[u]] = -1;
+
+          let color = rgb.get(col);
+          if (!color) {
+            tmp.setHex(col, THREE.NoColorSpace);
+            color = [tmp.r, tmp.g, tmp.b];
+            rgb.set(col, color);
+          }
+          const base = [0, 0, 0];
+          base[axis] = plane; base[u] = i; base[v] = j;
+          const sizes = [1, 1, 1];
+          sizes[u] = width; sizes[v] = height;
+          for (const c of f.corners) {
+            for (let k = 0; k < 3; k++)
+              positions.push((min[k] + base[k] + c[k] * sizes[k] - pivot[k]) * voxelSize);
+            normals.push(f.normal[0], f.normal[1], f.normal[2]);
+            outColors.push(color[0], color[1], color[2]);
+          }
+          indices.push(count, count + 1, count + 2, count, count + 2, count + 3);
+          count += 4;
+          i += width;
+        }
+      }
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geom.setAttribute("color", new THREE.Float32BufferAttribute(outColors, 3));
+  geom.setIndex(indices);
+  geom.computeBoundingBox();
+  return geom;
+}
+
+const voxCache = new Map();
+function readManifest(url) {
+  return fetch(url, { cache: "no-cache" })
+    .then(r => r.ok ? r.json() : null)
+    .then(data => data?.vox3d || (data?.ships ? data : null))
+    .catch(() => null);
+}
+// Prefer the artist's original manifest; retain the runtime extract for older builds.
+export const manifestPromise = readManifest("./assets/assets.json")
+  .then(data => data || readManifest("./assets/vox3d.json"));
+
+function cleanUrl(url) {
+  return url.split("?")[0].replace(/^\.\//, "").replace(/^assets\//, "");
+}
+function validOrigin(o) {
+  return Array.isArray(o) && o.length === 3 && o.every(Number.isFinite);
+}
+function attachmentsOf(entry) {
+  return Array.isArray(entry?.sail_parts) ? entry.sail_parts : [];
+}
 async function getVoxMetadata(url) {
   const manifest = await manifestPromise;
   if (!manifest) return null;
-  const clean = url.replace(/^\.\//, "").replace(/^assets\//, "");
-  for (const category of ["ships", "seabed", "particles", "props"]) {
-    for (const entry of Object.values(manifest[category] || {})) {
-      if (entry.file === clean) return { entry, scale: manifest.units?.voxel_to_three || 0.16 };
+  const clean = cleanUrl(url);
+  const scale = manifest.units?.voxel_to_three || 0.16;
+  for (const category of ["ships", "sails", "seabed", "particles", "props", "islands"]) {
+    for (const [key, entry] of Object.entries(manifest[category] || {})) {
+      if (!entry || typeof entry !== "object") continue;
+      if (entry.file && cleanUrl(entry.file) === clean) {
+        if (category === "sails") {
+          const parent = manifest.ships?.[entry.ship];
+          if (parent) return {
+            entry: { ...entry, origin_vox: validOrigin(entry.origin_vox) ? entry.origin_vox : parent.origin_vox },
+            scale
+          };
+        }
+        if (category === "ships") {
+          const linked = Object.values(manifest.sails || {}).filter(sail =>
+            sail && (sail.ship === key || sail.ship === entry.file));
+          return { entry: { ...entry, sail_parts: [...attachmentsOf(entry), ...linked] }, scale };
+        }
+        return { entry, scale };
+      }
+      for (const part of attachmentsOf(entry)) {
+        if (part && typeof part === "object" && part.file && cleanUrl(part.file) === clean) {
+          return { entry: { ...part, origin_vox: validOrigin(part.origin_vox) ? part.origin_vox : entry.origin_vox }, scale };
+        }
+      }
     }
   }
   return null;
@@ -111,7 +238,7 @@ async function getVoxMetadata(url) {
  */
 export async function loadVoxGeometry(url, options = {}) {
   let { voxelSize = 0.12, axisMode = "prop", yPivotOffset = 0 } = options;
-  const cacheKey = `${url}|${voxelSize}|${axisMode}|${yPivotOffset}`;
+  const cacheKey = `${url}|${voxelSize}|${axisMode}|${yPivotOffset}` + (options.inheritedOrigin ? "|" + options.inheritedOrigin.join(",") : "");
   if (voxCache.has(cacheKey)) {
     return voxCache.get(cacheKey);
   }
@@ -180,10 +307,10 @@ export async function loadVoxGeometry(url, options = {}) {
   let voxels;
   const meta = await getVoxMetadata(url);
   const entry = meta?.entry;
-  const useMeta = Boolean(entry && Array.isArray(entry.origin_vox) &&
-    Array.isArray(entry.size_xyz) && entry.size_xyz.every((v, i) => v === size[i]));
+  // The declared origin is independent of the model's bounds or sail dimensions.
+  const useMeta = Boolean(entry && validOrigin(entry.origin_vox));
   if (meta) voxelSize = entry.voxel_to_three || meta.scale;
-  const o = useMeta ? entry.origin_vox : null;
+  const o = useMeta ? entry.origin_vox : (validOrigin(options.inheritedOrigin) ? options.inheritedOrigin : null);
   let pivot;
 
   if (axisMode === "ship") {
@@ -205,9 +332,52 @@ export async function loadVoxGeometry(url, options = {}) {
     pivot = o ? [o[0], o[2], o[1]] : [sx * 0.5, yPivotOffset, sy * 0.5];
   }
 
-  const geom = buildVoxelGeometry(voxels, voxelSize, pivot);
+  const isParticle = cleanUrl(url).includes("vox/particles/");
+  let geom = buildVoxelGeometry(voxels, voxelSize, pivot, isParticle ? "uniform" : true);
+  if (axisMode === "ship" && entry?.sail_parts?.length && !options.skipAttachments) {
+    const parts = [geom];
+    for (const part of entry.sail_parts) {
+      const file = typeof part === "string" ? part : part?.file;
+      if (!file) continue;
+      try {
+        const partUrl = "./assets/" + cleanUrl(file);
+        parts.push(await loadVoxGeometry(partUrl, {
+          voxelSize, axisMode: "ship", yPivotOffset,
+          inheritedOrigin: o || undefined, skipAttachments: true
+        }));
+      } catch (err) {
+        console.warn("[ship] sail .vox unavailable:", file, err.message);
+      }
+    }
+    if (parts.length > 1) {
+      const merged = new THREE.BufferGeometry();
+      for (const name of ["position", "normal", "color"]) {
+        const count = parts.reduce((n, g) => n + (g.attributes[name]?.array.length || 0), 0);
+        const array = new Float32Array(count);
+        let offset = 0;
+        for (const g of parts) {
+          const attr = g.attributes[name];
+          if (attr) { array.set(attr.array, offset); offset += attr.array.length; }
+        }
+        merged.setAttribute(name, new THREE.BufferAttribute(array, 3));
+      }
+      const indices = [];
+      let base = 0;
+      for (const g of parts) {
+        if (g.index) for (let i = 0; i < g.index.count; i++) indices.push(g.index.getX(i) + base);
+        base += g.attributes.position?.count || 0;
+      }
+      merged.setIndex(indices);
+      merged.computeBoundingBox();
+      geom.dispose();
+      geom = merged;
+    }
+  }
   geom.userData.sharedVox = true;
-  if (useMeta) geom.userData.art = { ...entry, voxelSize };
+  if (o) geom.userData.originVox = [...o];
+  geom.userData.pivot = [...pivot];
+  geom.userData.sizeVox = [sx, sy, sz];
+  if (useMeta) geom.userData.art = { ...entry, size_xyz: [sx, sy, sz], voxelSize };
   voxCache.set(cacheKey, geom);
   return geom;
 }
