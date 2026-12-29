@@ -1,0 +1,299 @@
+{
+ "particles/particle_cannonball.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   3,
+   3,
+   3
+  ],
+  "voxels": 20,
+  "colors": 2
+ },
+ "particles/particle_debris.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   2,
+   2,
+   2
+  ],
+  "voxels": 6,
+  "colors": 1
+ },
+ "particles/particle_explosion_0.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   4,
+   4,
+   4
+  ],
+  "voxels": 30,
+  "colors": 1
+ },
+ "particles/particle_explosion_1.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   5,
+   5,
+   5
+  ],
+  "voxels": 51,
+  "colors": 1
+ },
+ "particles/particle_explosion_2.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   5,
+   5,
+   5
+  ],
+  "voxels": 56,
+  "colors": 1
+ },
+ "particles/particle_explosion_3.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   4,
+   4,
+   4
+  ],
+  "voxels": 30,
+  "colors": 1
+ },
+ "particles/particle_explosion_4.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   5,
+   5,
+   5
+  ],
+  "voxels": 52,
+  "colors": 1
+ },
+ "particles/particle_smoke_0.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   4,
+   4,
+   4
+  ],
+  "voxels": 30,
+  "colors": 1
+ },
+ "particles/particle_smoke_1.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   5,
+   5,
+   5
+  ],
+  "voxels": 51,
+  "colors": 1
+ },
+ "particles/particle_smoke_2.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   6,
+   6,
+   6
+  ],
+  "voxels": 123,
+  "colors": 1
+ },
+ "particles/particle_smoke_3.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   6,
+   6,
+   6
+  ],
+  "voxels": 124,
+  "colors": 1
+ },
+ "particles/particle_splash_0.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   2,
+   2,
+   2
+  ],
+  "voxels": 6,
+  "colors": 1
+ },
+ "particles/particle_splash_1.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   3,
+   3,
+   3
+  ],
+  "voxels": 16,
+  "colors": 1
+ },
+ "particles/particle_splash_2.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   2,
+   2,
+   2
+  ],
+  "voxels": 7,
+  "colors": 1
+ },
+ "seabed/coral_brain.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   16,
+   16,
+   10
+  ],
+  "voxels": 556,
+  "colors": 2
+ },
+ "seabed/coral_branch.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   18,
+   18,
+   18
+  ],
+  "voxels": 228,
+  "colors": 3
+ },
+ "seabed/coral_fan.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   18,
+   6,
+   18
+  ],
+  "voxels": 191,
+  "colors": 3
+ },
+ "seabed/ray_frame0.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   26,
+   30,
+   12
+  ],
+  "voxels": 492,
+  "colors": 6
+ },
+ "seabed/ray_frame1.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   26,
+   30,
+   12
+  ],
+  "voxels": 490,
+  "colors": 6
+ },
+ "seabed/ray_frame2.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   26,
+   30,
+   12
+  ],
+  "voxels": 490,
+  "colors": 6
+ },
+ "seabed/seabed_rock.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   16,
+   16,
+   9
+  ],
+  "voxels": 910,
+  "colors": 6
+ },
+ "seabed/seabed_rock_small.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   10,
+   10,
+   6
+  ],
+  "voxels": 199,
+  "colors": 6
+ },
+ "seabed/seabed_sand_tile.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   32,
+   32,
+   4
+  ],
+  "voxels": 2316,
+  "colors": 4
+ },
+ "ships/ship_enemy_brig.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   69,
+   28,
+   56
+  ],
+  "voxels": 12839,
+  "colors": 34
+ },
+ "ships/ship_enemy_sloop.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   53,
+   25,
+   44
+  ],
+  "voxels": 6291,
+  "colors": 32
+ },
+ "ships/ship_enemy_warship.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   97,
+   38,
+   73
+  ],
+  "voxels": 30271,
+  "colors": 34
+ },
+ "ships/ship_player.vox": {
+  "ok": true,
+  "errors": [],
+  "size": [
+   83,
+   33,
+   67
+  ],
+  "voxels": 20795,
+  "colors": 33
+ }
+}

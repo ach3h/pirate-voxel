@@ -1,149 +1,222 @@
 <!DOCTYPE html>
-<html lang="zh-Hans">
+<html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <title>黑帆体素海战 · Pirate Voxel</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d2b45'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle'%3E%E2%9A%93%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css" />
-  <link rel="stylesheet" href="css/art.css" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pirate Voxel 3D — R4 海战波次、锁链鱼叉与雷暴夜战</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231a5fb4'/><path d='M2 10 Q8 4 14 10' stroke='%23e6fcff' stroke-width='2' fill='none'/></svg>" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #14539c;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #e6fcff;
+    }
+    #game-canvas {
+      display: block; width: 100vw; height: 100vh;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+    }
+    #weather-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 6;
+    }
+    #hp-layer, #float-layer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
+    }
+    .tgt-hp {
+      position: absolute; transform: translate(-50%, -100%);
+      text-align: center; font-size: 11px; text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    }
+    .tgt-name { color: #fff3d6; font-weight: 600; margin-bottom: 2px; white-space: nowrap; }
+    .tgt-bar {
+      width: 68px; height: 6px; background: rgba(10,20,34,0.85);
+      border: 1px solid rgba(255,226,150,0.65); border-radius: 3px; overflow: hidden; margin: 0 auto;
+    }
+    .tgt-fill { height: 100%; background: linear-gradient(90deg, #e0483c, #ff7a52); }
+
+    .float-msg {
+      position: absolute; transform: translate(-50%, -50%);
+      font-size: 13px; font-weight: 700; white-space: nowrap;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,20,40,0.9);
+    }
+    .float-large {
+      font-size: 18px; letter-spacing: 1px;
+      padding: 2px 8px; border-radius: 4px;
+      background: rgba(6, 30, 58, 0.72);
+      border: 1px solid rgba(174, 248, 255, 0.75);
+      box-shadow: 0 0 12px rgba(120, 230, 255, 0.55);
+    }
+
+    #top-hud {
+      position: fixed; top: 12px; left: 14px; z-index: 12;
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(6, 28, 54, 0.84);
+      border: 1px solid rgba(143, 230, 234, 0.40);
+      border-radius: 8px; padding: 8px 12px; font-size: 12px; user-select: none;
+    }
+    .player-hp-bar {
+      width: 140px; height: 12px; background: rgba(12, 22, 36, 0.9);
+      border: 1px solid #ffd28a; border-radius: 4px; overflow: hidden;
+    }
+    #player-hp-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #d9382e, #ff6b4a);
+      transition: width 0.1s linear;
+    }
+    #wave-info { color: #ffe296; font-weight: 600; }
+
+    #boundary-warning {
+      position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+      background: rgba(168, 36, 28, 0.90); border: 2px solid #ffd28a; color: #fff6e0;
+      font-size: 15px; font-weight: 700; letter-spacing: 2px;
+      padding: 6px 20px; border-radius: 6px; z-index: 20;
+      opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+    }
+    #boundary-warning.visible { opacity: 1; }
+
+    #play-hud {
+      position: fixed; left: 14px; bottom: 14px; z-index: 12;
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(6, 28, 54, 0.84);
+      border: 1px solid rgba(143, 230, 234, 0.40);
+      border-radius: 8px; padding: 10px 14px; font-size: 12px; user-select: none;
+    }
+    .compass {
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 2px solid #8fe6ea; background: rgba(10, 48, 86, 0.8);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    #wind-arrow { font-size: 20px; color: #ffe296; line-height: 1; }
+    .hud-stats { display: grid; grid-template-columns: auto auto auto auto; gap: 3px 12px; }
+    .hud-label { color: rgba(230, 252, 255, 0.65); }
+    .hud-val { color: #ffffff; font-weight: 600; }
+
+    #r1-hud {
+      position: fixed; top: 12px; right: 12px; width: 262px;
+      background: rgba(6, 28, 54, 0.82);
+      border: 1px solid rgba(143, 230, 234, 0.35);
+      border-radius: 6px; padding: 10px 12px; font-size: 12px; line-height: 1.45;
+      backdrop-filter: blur(4px); z-index: 14; user-select: none;
+    }
+    #r1-hud.hidden { display: none; }
+    #r1-hud h1 { font-size: 13px; font-weight: 600; color: #8fe6ea; margin-bottom: 6px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
+    .btn-group { display: flex; gap: 4px; flex-wrap: wrap; }
+    button {
+      background: rgba(26, 143, 176, 0.35); color: #e6fcff;
+      border: 1px solid rgba(143, 230, 234, 0.4); border-radius: 4px;
+      padding: 3px 7px; font-size: 11px; cursor: pointer;
+    }
+    button:hover { background: rgba(47, 192, 207, 0.5); }
+    button.active { background: #3fd6d0; color: #042544; font-weight: 600; }
+    input[type="range"] { width: 110px; accent-color: #3fd6d0; }
+    #verify-out { margin-top: 6px; font-family: ui-monospace, monospace; font-size: 10px; color: #a6e0bf; }
+    .hint { margin-top: 6px; font-size: 10px; color: rgba(230, 252, 255, 0.72); }
+
+    #result-modal {
+      position: fixed; inset: 0; z-index: 30;
+      background: rgba(4, 14, 28, 0.72);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #result-modal.hidden { display: none; }
+    .modal-card {
+      background: rgba(8, 32, 62, 0.96);
+      border: 2px solid #ffd28a; border-radius: 10px;
+      padding: 24px 32px; text-align: center; min-width: 320px;
+    }
+    .modal-card h2 { font-size: 20px; color: #ffe296; margin-bottom: 10px; }
+    .modal-card p { font-size: 13px; color: #d6f5f8; margin-bottom: 18px; }
+    #btn-restart {
+      background: #3fd6d0; color: #042544; font-weight: 700;
+      padding: 8px 22px; font-size: 14px; border: none; border-radius: 6px;
+    }
+  </style>
 </head>
 <body>
-  <div id="app">
-    <canvas id="game"></canvas>
+  <canvas id="game-canvas"></canvas>
+  <canvas id="weather-canvas"></canvas>
+  <div id="hp-layer"></div>
+  <div id="float-layer"></div>
 
-    <!-- HUD Overlay -->
-    <div id="hud">
-      <!-- Top-Left: Hull HP & Broadside Status -->
-      <div class="hud-tl">
-        <div class="hp-frame" title="船体耐久">
-          <div class="hp-segments" id="hp-segments"></div>
-        </div>
-        <div class="sub-bars">
-          <div class="cannon-badge" id="port-badge">
-            <span class="key-cap">Q</span>
-            <span class="label">左舷</span>
-            <div class="cd-track"><div class="cd-fill" id="port-cd"></div></div>
-          </div>
-          <div class="cannon-badge" id="starboard-badge">
-            <span class="key-cap">E</span>
-            <span class="label">右舷</span>
-            <div class="cd-track"><div class="cd-fill" id="starboard-cd"></div></div>
-          </div>
-          <div class="cannon-badge harpoon-badge" id="harpoon-badge">
-            <span class="key-cap">Space</span>
-            <span class="label" id="harpoon-label">鱼叉就绪</span>
-          </div>
-        </div>
-      </div>
+  <div id="top-hud">
+    <div class="player-hp-bar"><div id="player-hp-fill"></div></div>
+    <span id="player-hp-text">HP 120/120</span>
+    <span id="wave-info">第 1/4 波 · 剩余敌舰 2</span>
+  </div>
 
-      <!-- Top-Right: Score / Wave Blocks / Weather / Audio / Help -->
-      <div class="hud-tr">
-        <div class="stat-pill" id="wave-count">第 1/4 波</div>
-        <div class="stat-pill" id="remaining-count">剩余 2</div>
-        <div class="stat-pill">击沉 <b id="kill-count">0</b></div>
-        <div class="stat-pill wave-pill" title="被海浪挡住/吞掉的炮弹数">浪挡炮 <b id="wave-block-count">0</b></div>
-        <button class="hud-btn" id="btn-weather" title="切换天气 (T)">☀ 晴朗</button>
-        <button class="hud-btn" id="btn-sound" title="音效开关 (M)">🔊</button>
-        <button class="hud-btn" id="btn-help" title="操作说明 (H)">?</button>
-      </div>
+  <div id="boundary-warning">⚠ 即将离开海域</div>
 
-      <!-- Bottom-Left: Compass & Sail Throttle -->
-      <div class="hud-bl">
-        <canvas id="compass" width="84" height="84"></canvas>
-        <div class="sail-indicator">
-          <div class="sail-bars"><i id="sail-level-0"></i><i id="sail-level-1"></i><i id="sail-level-2"></i></div>
-          <div class="sail-label" id="sail-name">半帆</div>
-          <div class="sail-speed" id="sail-speed">0 px/s</div>
-
-        </div>
-      </div>
-
-      <!-- Bottom-Right: Compact Controls Hint -->
-      <div class="hud-br" id="controls-hint">
-        <div><b>W / S</b> 切换风帆档位 · <b>A / D</b> 转向 · <b>Q / E</b> 左右舷齐射</div>
-        <div><b>左键 / Space</b> 鱼叉 · <b>R</b> 收链 · <b>Shift+R</b> 放链 · <b>右键 / F</b> 松开</div>
-      </div>
-
-      <button id="btn-minimap" class="map-btn" title="显示/隐藏小地图">地图</button>
-      <canvas id="minimap" class="hidden" width="144" height="144"></canvas>
-      <button id="btn-weapon" class="weapon-btn" title="Tab 切换瞄准提示">● 火炮瞄准</button>
-      <div id="battle-banner" class="hidden"><div id="banner-title"></div><div id="banner-text"></div></div>
-      <pre id="debug-panel" class="hidden"></pre>
-
-      <!-- Mobile Touch Controls -->
-      <div id="touch-controls" class="touch-controls" aria-hidden="true">
-        <div class="joystick-zone" id="joystick-zone">
-          <div class="joystick-base" id="joystick-base">
-            <div class="joystick-knob" id="joystick-knob"></div>
-          </div>
-        </div>
-        <div class="touch-actions">
-          <button class="touch-btn" id="touch-port">Q<br>左舷</button>
-          <button class="touch-btn" id="touch-starboard">E<br>右舷</button>
-          <button class="touch-btn touch-harpoon" id="touch-harpoon">⚓<br>鱼叉</button>
-          <button class="touch-btn touch-reel" id="touch-reel">收链</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Help Modal -->
-    <div id="help-modal" class="modal hidden">
-      <div class="modal-card">
-        <h2>黑帆体素海战 · 操作与机制</h2>
-        <ul>
-          <li><b>W / S（或 ↑ / ↓）</b>：每次按键升/降一档风帆：倒帆、收帆、半帆、满帆。</li>
-          <li><b>A / D（或 ← / →）</b>：左转 / 右转。航行有惯性，转向时会产生漂移。</li>
-          <li><b>Q / E</b>：左舷 / 右舷齐射，每舷 7 门炮。</li>
-          <li><b>看浪开炮</b>：白色浪脊会挡住炮弹；瞄准线变为蓝白色表示预计被浪挡住，等浪谷再开火。</li>
-          <li><b>鼠标左键 / Space</b>：朝准星发射锁链鱼叉，可钩住敌船或礁石绕甩、拖拽。</li>
-          <li><b>按住 R / Shift+R</b>：收链 / 放链。<b>右键 / F / Space</b>：松开鱼叉。</li>
-          <li><b>T</b>：调试切换天气。<b>Tab</b>：切换瞄准提示。<b>Esc</b>：暂停。<b>M</b>：静音。<b>F3</b>：调试信息。</li>
-          <li>击败全部 4 波敌船即可获胜。</li>
-        </ul>
-        <div class="modal-actions">
-          <button class="primary-btn" id="btn-close-help">继续航行</button>
-          <button class="primary-btn" id="btn-training">进入训练模式（静止靶船）</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="pause-modal" class="modal hidden">
-      <div class="modal-card center">
-        <h2>已暂停</h2>
-        <button class="primary-btn" id="btn-resume">继续航行 (Esc)</button>
-      </div>
-    </div>
-
-    <div id="gameover-modal" class="modal hidden">
-      <div class="modal-card center">
-        <h2 id="go-title">舰船沉没</h2>
-        <p class="go-stats">
-          击沉敌舰：<b id="go-kills">0</b> 艘<br/>
-          海浪吞噬己方炮弹：<b id="go-blocks">0</b> 发<br/>
-          撞击毁伤次数：<b id="go-slams">0</b> 次<br/>
-          用时：<b id="go-time">0:00</b> · 评价：<b id="go-rank">-</b>
-        </p>
-        <button class="primary-btn" id="btn-restart">重新出航 (Enter)</button>
-      </div>
+  <div id="play-hud">
+    <div class="compass" title="风向 / 主浪方向"><div id="wind-arrow">↑</div></div>
+    <div class="hud-stats">
+      <span class="hud-label">帆档</span><span class="hud-val" id="hud-sail">半帆 (1)</span>
+      <span class="hud-label">Q 左舷</span><span class="hud-val" id="hud-port">就绪</span>
+      <span class="hud-label">航速</span><span class="hud-val" id="hud-speed">0 px/s</span>
+      <span class="hud-label">E 右舷</span><span class="hud-val" id="hud-stbd">就绪</span>
+      <span class="hud-label">风效</span><span class="hud-val" id="hud-wind">侧风 ×1.10</span>
+      <span class="hud-label">鱼叉</span><span class="hud-val" id="hud-harpoon">就绪</span>
+      <span class="hud-label">天气</span><span class="hud-val" id="hud-weather">晴天</span>
+      <span class="hud-label">战果</span><span class="hud-val" id="hud-combat-stats">射0 · 中0 · 吞弹0</span>
     </div>
   </div>
 
-  <script src="assets/manifest.js"></script>
-  <script src="data/balance.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/balance.js"></script>
-  <script src="js/waves.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/assets.js"></script>
-  <script src="js/sprites.js"></script>
-  <script src="js/harpoon.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/gameplay.js"></script>
-  <script src="js/art_hud.js"></script>
-  <script src="js/render.js"></script>
+  <div id="r1-hud">
+    <h1>R4 · 海战波次、鱼叉与雷暴</h1>
+    <div class="row"><span>低分目标</span><span id="info-res">—</span></div>
+    <div class="row">
+      <span>模式</span>
+      <div class="btn-group">
+        <button data-preset="play">3 海战</button>
+        <button data-preset="shallow">1 浅海</button>
+        <button data-preset="megawave">2 巨浪</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>天气(T)</span>
+      <div class="btn-group">
+        <button data-weather="sunny">晴天</button>
+        <button data-weather="rain">雨夜</button>
+        <button data-weather="storm">雷暴</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>像素化</span>
+      <div class="btn-group">
+        <button data-scale="1">1/1</button>
+        <button data-scale="2">1/2</button>
+        <button data-scale="3">1/3</button>
+        <button data-scale="4">1/4</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>俯角 <b id="val-pitch">65°</b></span>
+      <input id="ctrl-pitch" type="range" min="45" max="80" step="1" value="65" />
+    </div>
+    <div class="row">
+      <span>镜距 <b id="val-dist">54</b></span>
+      <input id="ctrl-dist" type="range" min="35" max="80" step="1" value="54" />
+    </div>
+    <div class="row"><button id="btn-verify" style="width:100%">运行 JS / GPU 一致性测试</button></div>
+    <div id="verify-out"></div>
+    <div class="hint">W/S 帆 · A/D 舵 · Q/E 齐射 · 左键/Space 鱼叉 · R 收 · F 放 · T 天气 · H 面板</div>
+  </div>
+
+  <div id="result-modal" class="hidden">
+    <div class="modal-card">
+      <h2 id="result-title">胜利！</h2>
+      <p id="result-desc"></p>
+      <button id="btn-restart">再来一局</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
