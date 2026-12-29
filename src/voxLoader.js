@@ -11,13 +11,30 @@ const FACES = [
 ];
 
 /**
- * Merge a list of voxels [{x, y, z, color}] into a single face-culled BufferGeometry
- * with vertex colors (no textures needed, per Appendix D #5).
+ * Fast face-culled vertex-colored BufferGeometry builder from integer voxel array [{x, y, z, color}].
  */
 export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) {
-  const occupied = new Set();
+  if (!voxels.length) return new THREE.BufferGeometry();
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const v of voxels) {
-    occupied.add(`${v.x},${v.y},${v.z}`);
+    if (v.x < minX) minX = v.x;
+    if (v.y < minY) minY = v.y;
+    if (v.z < minZ) minZ = v.z;
+    if (v.x > maxX) maxX = v.x;
+    if (v.y > maxY) maxY = v.y;
+    if (v.z > maxZ) maxZ = v.z;
+  }
+
+  const sx = maxX - minX + 1;
+  const sy = maxY - minY + 1;
+  const sz = maxZ - minZ + 1;
+  const grid = new Uint8Array(sx * sy * sz);
+  const idxOf = (x, y, z) => (x - minX) + (y - minY) * sx + (z - minZ) * sx * sy;
+
+  for (const v of voxels) {
+    grid[idxOf(v.x, v.y, v.z)] = 1;
   }
 
   const positions = [];
@@ -28,12 +45,20 @@ export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) 
 
   let vertCount = 0;
   for (const v of voxels) {
+    // Keep sRGB hex values vivid under our direct low-res pixelation pass
     tmpColor.setHex(v.color, THREE.NoColorSpace);
     for (const f of FACES) {
       const nx = v.x + f.dir[0];
       const ny = v.y + f.dir[1];
       const nz = v.z + f.dir[2];
-      if (occupied.has(`${nx},${ny},${nz}`)) continue;
+      if (
+        nx >= minX && nx <= maxX &&
+        ny >= minY && ny <= maxY &&
+        nz >= minZ && nz <= maxZ &&
+        grid[idxOf(nx, ny, nz)]
+      ) {
+        continue;
+      }
 
       for (const c of f.corners) {
         positions.push(
@@ -58,15 +83,27 @@ export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) 
   return geom;
 }
 
+const voxCache = new Map();
+
 /**
- * Reserved interface for loading MagicaVoxel (.vox) files in R2 once art delivers .vox models.
- * Parses RIFF-like VOX header + SIZE / XYZI / RGBA chunks and returns a vertex-colored THREE.Mesh.
+ * Load a MagicaVoxel (.vox) file and return a cached BufferGeometry (vertex-colored, face-culled).
+ * options:
+ *   voxelSize: Three.js units per voxel (default 0.12)
+ *   axisMode:
+ *     "ship" -> MagicaVoxel +X (bow) maps to Three.js -Z (forward), +Z (up) -> +Y, +Y -> +X
+ *     "prop" -> MagicaVoxel +X -> +X, +Z (up) -> +Y, +Y -> +Z
+ *   yPivotOffset: extra vertical pivot offset in voxel units (e.g. keel depth below waterline)
  */
-export async function loadVoxModel(url, options = {}) {
-  const { voxelSize = 0.25 } = options;
+export async function loadVoxGeometry(url, options = {}) {
+  const { voxelSize = 0.12, axisMode = "prop", yPivotOffset = 0 } = options;
+  const cacheKey = `${url}|${voxelSize}|${axisMode}|${yPivotOffset}`;
+  if (voxCache.has(cacheKey)) {
+    return voxCache.get(cacheKey);
+  }
+
   const resp = await fetch(url);
   if (!resp.ok) {
-    throw new Error(`Failed to load .vox model from ${url}: HTTP ${resp.status}`);
+    throw new Error(`Failed to load .vox from ${url}: HTTP ${resp.status}`);
   }
   const buf = await resp.arrayBuffer();
   const dv = new DataView(buf);
@@ -75,11 +112,9 @@ export async function loadVoxModel(url, options = {}) {
     throw new Error(`Invalid .vox magic header: ${magic}`);
   }
 
-  let offset = 8; // skip "VOX " + version(4)
   let size = [0, 0, 0];
-  let rawVoxels = [];
+  const raw = [];
   const palette = new Uint32Array(256);
-  // Default fallback grayscale palette if RGBA chunk absent
   for (let i = 0; i < 256; i++) palette[i] = (i << 16) | (i << 8) | i;
 
   function readChunks(start, end) {
@@ -91,17 +126,21 @@ export async function loadVoxModel(url, options = {}) {
       const contentStart = p + 12;
 
       if (id === "SIZE" && contentBytes >= 12) {
-        size = [dv.getUint32(contentStart, true), dv.getUint32(contentStart + 4, true), dv.getUint32(contentStart + 8, true)];
+        size = [
+          dv.getUint32(contentStart, true),
+          dv.getUint32(contentStart + 4, true),
+          dv.getUint32(contentStart + 8, true),
+        ];
       } else if (id === "XYZI" && contentBytes >= 4) {
         const count = dv.getUint32(contentStart, true);
         for (let i = 0; i < count; i++) {
           const base = contentStart + 4 + i * 4;
-          const vx = dv.getUint8(base);
-          const vy = dv.getUint8(base + 1);
-          const vz = dv.getUint8(base + 2);
-          const ci = dv.getUint8(base + 3);
-          // MagicaVoxel Z-up -> Three.js Y-up
-          rawVoxels.push({ x: vx, y: vz, z: vy, ci });
+          raw.push({
+            vx: dv.getUint8(base),
+            vy: dv.getUint8(base + 1),
+            vz: dv.getUint8(base + 2),
+            ci: dv.getUint8(base + 3),
+          });
         }
       } else if (id === "RGBA" && contentBytes >= 1024) {
         for (let i = 0; i < 255; i++) {
@@ -120,11 +159,41 @@ export async function loadVoxModel(url, options = {}) {
     }
   }
 
-  readChunks(offset, buf.byteLength);
+  readChunks(8, buf.byteLength);
 
-  const voxels = rawVoxels.map((v) => ({ x: v.x, y: v.y, z: v.z, color: palette[v.ci] }));
-  const pivot = [size[0] * 0.5, 0, size[1] * 0.5];
+  const [sx, sy, sz] = size;
+  let voxels;
+  let pivot;
+
+  if (axisMode === "ship") {
+    // MagicaVoxel +X (bow) -> Three.js -Z, +Z (up) -> +Y, +Y (width) -> +X
+    voxels = raw.map((v) => ({
+      x: v.vy,
+      y: v.vz,
+      z: sx - 1 - v.vx,
+      color: palette[v.ci],
+    }));
+    pivot = [sy * 0.5, yPivotOffset, sx * 0.5];
+  } else {
+    voxels = raw.map((v) => ({
+      x: v.vx,
+      y: v.vz,
+      z: v.vy,
+      color: palette[v.ci],
+    }));
+    pivot = [sx * 0.5, yPivotOffset, sy * 0.5];
+  }
+
   const geom = buildVoxelGeometry(voxels, voxelSize, pivot);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  voxCache.set(cacheKey, geom);
+  return geom;
+}
+
+export async function loadVoxModel(url, options = {}) {
+  const geom = await loadVoxGeometry(url, options);
+  const mat = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  });
   return new THREE.Mesh(geom, mat);
 }
