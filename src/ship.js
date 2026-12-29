@@ -1,4 +1,4 @@
-import { nearestOnHull } from "./hullCollision.js";
+import { nearestOnHull, obstacleCircles } from "./hullCollision.js";
 import * as THREE from "three";
 import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
@@ -1064,15 +1064,25 @@ export function createVoxelShip(scene, options = {}) {
       if (this.z >  MAP_HALF) { this.z =  MAP_HALF; if (this.vz > 0) this.vz = 0; }
 
       // Island & reef collisions (callback reports impact velocity for energy damage)
-      for (const obs of obstacles) {
+      for (const parent of obstacles) {
+        if (parent.circles && Math.hypot(this.x-parent.x,this.z-parent.z) > parent.radius + Math.max(this.radius, 8)) continue;
+        let reportedImpact = false;
+        for (const obs of obstacleCircles(parent)) {
         const near = nearestOnHull(this, obs.x, obs.z);
         const dx = near.x - obs.x;
         const dz = near.z - obs.z;
         const dist = Math.hypot(dx, dz);
         const minDist = near.r + obs.radius;
-        if (dist < minDist && dist > 1e-4) {
-          const nx = dx / dist;
-          const nz = dz / dist;
+        if (dist < minDist) {
+          let nx, nz;
+          if (dist > 1e-4) {
+            nx = dx / dist; nz = dz / dist;
+          } else {
+            const ox = this.x - parent.x, oz = this.z - parent.z;
+            const od = Math.hypot(ox, oz);
+            nx = od > 1e-4 ? ox / od : 1;
+            nz = od > 1e-4 ? oz / od : 0;
+          }
           this.x += nx * (minDist - dist);
           this.z += nz * (minDist - dist);
           const vn = this.vx * nx + this.vz * nz;
@@ -1083,12 +1093,14 @@ export function createVoxelShip(scene, options = {}) {
             this.vz += j * nz;
             this.collisionCount++;
             if (options.onIslandImpact) {
-              options.onIslandImpact(this, obs, impactSpeed, obs.x + nx * obs.radius, b.y + 0.5, obs.z + nz * obs.radius);
+              if (!reportedImpact) options.onIslandImpact(this, parent, impactSpeed, obs.x + nx * obs.radius, b.y + 0.5, obs.z + nz * obs.radius);
             }
-            if (splash && impactSpeed > 3.5) {
+            if (!reportedImpact && splash && impactSpeed > 3.5) {
               splash.burst(obs.x + nx * obs.radius, b.y + 0.4, obs.z + nz * obs.radius, 18, 8.0);
             }
+            reportedImpact = true;
           }
+        }
         }
       }
 

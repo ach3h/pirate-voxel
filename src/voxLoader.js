@@ -182,7 +182,7 @@ function readManifest(url) {
     .catch(() => null);
 }
 // Prefer the artist's original manifest; retain the runtime extract for older builds.
-const manifestPromise = readManifest("./assets/assets.json")
+export const manifestPromise = readManifest("./assets/assets.json")
   .then(data => data || readManifest("./assets/vox3d.json"));
 
 function cleanUrl(url) {
@@ -199,7 +199,7 @@ async function getVoxMetadata(url) {
   if (!manifest) return null;
   const clean = cleanUrl(url);
   const scale = manifest.units?.voxel_to_three || 0.16;
-  for (const category of ["ships", "sails", "seabed", "particles", "props"]) {
+  for (const category of ["ships", "sails", "seabed", "particles", "props", "islands"]) {
     for (const [key, entry] of Object.entries(manifest[category] || {})) {
       if (!entry || typeof entry !== "object") continue;
       if (entry.file && cleanUrl(entry.file) === clean) {

@@ -19,6 +19,8 @@ export function createSea(scene) {
     uLightDir: { value: new THREE.Vector3(-0.55, 0.78, -0.30).normalize() },
     uSunColor: { value: new THREE.Color(0xe6fcff) },
     uBoundaryDark: { value: 0.0 },
+    uShoreMap: { value: null },
+    uShoreBounds: { value: new THREE.Vector4(-176, -176, 352, 0) },
   };
 
   const waveGLSL = buildWaveGLSL();
@@ -64,6 +66,8 @@ export function createSea(scene) {
       uniform vec3 uLightDir;
       uniform vec3 uSunColor;
       uniform float uBoundaryDark;
+      uniform sampler2D uShoreMap;
+      uniform vec4 uShoreBounds;
       ${WATER_UNIFORM_GLSL}
 
       varying vec3 vWorldPos;
@@ -133,12 +137,37 @@ export function createSea(scene) {
         vec3 colDeep      = vec3(0.102, 0.373, 0.706); // #1a5fb4
         vec3 colTrough    = vec3(0.032, 0.178, 0.425);
 
+        float shoreD = 8.0;
+        float shoreLand = 0.0;
+        float shoreKind = 0.0;
+        if (uShoreBounds.w > 0.5) {
+          vec2 shorePos = (floor(vWorldPos.xz / 0.16) + 0.5) * 0.16;
+          vec2 shoreUv = (shorePos - uShoreBounds.xy) / uShoreBounds.z;
+          if (shoreUv.x >= 0.0 && shoreUv.y >= 0.0 && shoreUv.x <= 1.0 && shoreUv.y <= 1.0) {
+            vec4 shore = texture2D(uShoreMap, shoreUv);
+            shoreD = shore.r * 8.0;
+            shoreLand = shore.g;
+            shoreKind = shore.b;
+          }
+        }
+        bool isSandbar = shoreKind > 0.75;
+        float shoreInfluence = 1.0 - smoothstep(isSandbar ? 2.8 : 4.0, isSandbar ? 4.3 : 7.0, shoreD);
+
         float d1 = smoothstep(1.6, 4.0, waterDepth);
         float d2 = smoothstep(3.6, 7.2, waterDepth);
         vec3 waterCol = mix(colShallowHi, colShallow, smoothstep(1.2, 2.6, waterDepth));
         waterCol = mix(waterCol, colMid, d1);
         waterCol = mix(waterCol, colDeep, d2);
         float depth01 = clamp((waterDepth - 1.25) / (9.0 - 1.25), 0.0, 1.0);
+        float shoreDepth = 0.72 * smoothstep(0.0, isSandbar ? 4.0 : 5.5, shoreD);
+        depth01 = mix(depth01, min(depth01, shoreDepth), shoreInfluence);
+        float shallowDepth = 1.25 + shoreDepth * (9.0 - 1.25);
+        float colorDepth = mix(waterDepth, min(waterDepth, shallowDepth), shoreInfluence);
+        d1 = smoothstep(1.6, 4.0, colorDepth);
+        d2 = smoothstep(3.6, 7.2, colorDepth);
+        waterCol = mix(colShallowHi, colShallow, smoothstep(1.2, 2.6, colorDepth));
+        waterCol = mix(waterCol, colMid, d1);
+        waterCol = mix(waterCol, colDeep, d2);
         if (uWaterLutEnabled > 0.5) {
           waterCol = texture2D(uWaterLut, vec2((depth01 * 255.0 + 0.5) / 256.0, 0.5)).rgb;
           colTrough = texture2D(uWaterLut, vec2(255.5 / 256.0, 0.5)).rgb * 0.72;
@@ -152,7 +181,7 @@ export function createSea(scene) {
         // Distinct dark trough band directly ahead of wave wall
         float troughBand = smoothstep(0.12, 0.42, phase) * smoothstep(1.65, 0.78, phase);
         float ndl = clamp(dot(N, uLightDir), 0.0, 1.0);
-        waterCol = mix(waterCol, colTrough, troughBand * 0.78);
+        waterCol = mix(waterCol, colTrough, troughBand * 0.78 * (1.0 - 0.65 * shoreInfluence));
 
         float sss = smoothstep(-1.1, -0.15, phase) * smoothstep(0.12, -0.05, phase);
         vec3 sssCol = uWaterLutEnabled > 0.5 ? texture2D(uWaterLut, vec2(0.2, 0.5)).rgb : vec3(0.26, 0.84, 0.83);
@@ -168,7 +197,7 @@ export function createSea(scene) {
           float b = texture2D(uCaustics, seaC2).r;
           float surfaceCaustic = pow(clamp(a * b, 0.0, 1.0), 2.0);
           float shallow = 1.0 - smoothstep(1.7, 2.7, waterDepth);
-          waterCol += uCausticTint * surfaceCaustic * 0.16 * mix(0.35, 1.0, shallow) * (1.0 - depth01);
+          waterCol += uCausticTint * surfaceCaustic * (0.16 + 0.06 * shoreInfluence) * mix(0.35, 1.0, max(shallow, shoreInfluence)) * (1.0 - depth01);
         }
 
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
@@ -247,13 +276,37 @@ export function createSea(scene) {
         // Weather darkening (rain/storm)
         if (uWaterLutEnabled < 0.5) finalCol *= (1.0 - uAmbientDark * 0.55);
 
+        float shoreFoam = 0.0;
+        if (shoreD < 2.5 && shoreLand < 0.5) {
+          vec2 sp = (floor(vWorldPos.xz / 0.32) + 0.5) * 0.32;
+          float noiseS = vnoise(sp * 0.72 + vec2(uTime * 0.08, -uTime * 0.06));
+          float widthS = (shoreKind > 0.25 && shoreKind < 0.75) ? 1.2 : 1.0;
+          float innerWidth = (0.22 + 0.10 * noiseS + 0.06 * sin(uTime * 1.4)) * widthS;
+          float inner = 1.0 - smoothstep(innerWidth * 0.75, innerWidth, shoreD);
+          float cycle = fract(uTime / 3.5);
+          float centerS = mix(1.6, 0.35, cycle);
+          float band = (0.20 + 0.02 * noiseS) * widthS;
+          float outer = 1.0 - smoothstep(band * 0.35, band, abs(shoreD - centerS));
+          outer *= sin(cycle * 3.14159265) * smoothstep(0.35, 0.65, shoreD);
+          float breakup = smoothstep(0.36, 0.46, noiseS);
+          shoreFoam = max(inner * (0.65 + 0.20 * noiseS), outer * (0.25 + 0.25 * noiseS)) * breakup;
+          shoreFoam *= (1.0 - smoothstep(0.25, 0.5, shoreLand));
+          vec3 shoreFoamCol = uAmbientDark > 0.39 ? vec3(0.769, 0.863, 0.918)
+                            : uAmbientDark > 0.1 ? vec3(0.722, 0.824, 0.886)
+                            : vec3(0.949, 0.996, 1.0);
+          shoreFoam *= uAmbientDark > 0.1 ? 0.72 : 1.0;
+          finalCol = mix(finalCol, shoreFoamCol, shoreFoam);
+        }
+
         // Soft boundary fog/darkening
         if (uBoundaryDark > 0.001) {
           finalCol = mix(finalCol, vec3(0.05, 0.14, 0.26), uBoundaryDark * 0.65);
         }
 
         float depthAlpha = mix(0.10, 0.90, smoothstep(1.85, 5.2, waterDepth));
-        float alpha = clamp(max(depthAlpha, max(totalFoam * 0.96, troughBand * 0.86)), 0.10, 0.97);
+        float shoreAlpha = mix(0.65, 0.94, smoothstep(0.0, isSandbar ? 4.0 : 5.5, shoreD));
+        depthAlpha = mix(depthAlpha, shoreAlpha, shoreInfluence);
+        float alpha = clamp(max(max(depthAlpha, shoreFoam * 0.95), max(totalFoam * 0.96, troughBand * 0.86 * (1.0 - shoreInfluence))), 0.10, 0.97);
 
         gl_FragColor = vec4(finalCol, alpha);
       }

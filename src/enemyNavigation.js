@@ -1,4 +1,4 @@
-import { hullCapsule } from "./hullCollision.js";
+import { hullCapsule, flattenObstacles } from "./hullCollision.js";
 import { MAP_HALF } from "./balance.js";
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -32,9 +32,22 @@ function firstHit(x, z, tx, tz, obstacles, margin) {
   if (len < 1e-6) return null;
   const dx = (tx - x) / len, dz = (tz - z) / len;
   let best = null;
-  for (const o of obstacles) {
-    const d = rayHit(x, z, dx, dz, len, o, o.radius + margin);
-    if (d < Infinity && (!best || d < best.d)) best = { o, d };
+  for (const parent of obstacles) {
+    if (!parent.circles) {
+      const d = rayHit(x, z, dx, dz, len, parent, parent.radius + margin);
+      if (d < Infinity && (!best || d < best.d)) best = { o: parent, d };
+      continue;
+    }
+    // Broad phase, followed by the actual collision circles of the island.
+    const ox = parent.x-x, oz = parent.z-z;
+    const along = Math.max(0, Math.min(len, ox*dx+oz*dz));
+    const cx = ox-dx*along, cz = oz-dz*along;
+    const limit = parent.radius+margin;
+    if (cx*cx+cz*cz > limit*limit) continue;
+    for (const c of parent.circles) {
+      const d = rayHit(x, z, dx, dz, len, c, c.radius + margin);
+      if (d < Infinity && (!best || d < best.d)) best = { o: parent, d };
+    }
   }
   return best;
 }
@@ -68,9 +81,9 @@ function navigateEnemyBase(enemy, dt, desiredHeading, sail, obstacles, targetX, 
 
   const nearestObstacle = () => {
     let best = null, score = Infinity;
-    for (const o of obstacles) {
-      const d = Math.hypot(enemy.x - o.x, enemy.z - o.z) - o.radius - ext;
-      if (d < score) { score = d; best = o; }
+    for (const c of flattenObstacles(obstacles)) {
+      const d = Math.hypot(enemy.x - c.x, enemy.z - c.z) - c.radius - ext;
+      if (d < score) { score = d; best = c.parent || c; }
     }
     return best;
   };
@@ -254,8 +267,13 @@ function predictedRisk(enemy, targetHeading, obstacles, hull, horizon = 1.5) {
   const speed = Math.max(4, Math.hypot(enemy.vx, enemy.vz));
   const steps = 10, dt = horizon / steps;
   let risk = 0;
-  const nearby = obstacles.filter(o =>
-    Math.hypot(o.x - x, o.z - z) < o.radius + hull.ext + speed * horizon + 4);
+  const nearby = [];
+  for (const parent of obstacles) {
+    if (Math.hypot(parent.x-x,parent.z-z) >= parent.radius+hull.ext+speed*horizon+4) continue;
+    for (const c of parent.circles || [parent]) {
+      if (Math.hypot(c.x-x,c.z-z) < c.radius+hull.ext+speed*horizon+4) nearby.push(c);
+    }
+  }
   if (!nearby.length) return 0;
 
   const clearance = (px, pz, ph, o) => {

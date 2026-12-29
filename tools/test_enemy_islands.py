@@ -3,8 +3,8 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from functools import partial
 from playwright.sync_api import sync_playwright
 
-GAME=sys.argv[1] if len(sys.argv)>1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT=sys.argv[2] if len(sys.argv)>2 else os.path.join("/tmp","island_test.json")
+GAME=sys.argv[1] if len(sys.argv)>1 else "/workspace/pirate-voxel/game"
+OUT=sys.argv[2] if len(sys.argv)>2 else "/workspace/pirate-voxel/island_test.json"
 class Quiet(SimpleHTTPRequestHandler):
  def log_message(self,*a): pass
 httpd=ThreadingHTTPServer(("127.0.0.1",0),partial(Quiet,directory=GAME))
@@ -77,7 +77,7 @@ with sync_playwright() as p:
     if(i%300===0)trace.push([+(i*dt).toFixed(0),+e.x.toFixed(1),+e.z.toFixed(1)]);
     if(i%15===0){
       const h=hullCapsule(e);
-      for(const o of obstacles){
+      for(const o of obstacles.flatMap(o=>o.circles||[o])){
        const dx=h.x2-h.x1,dz=h.z2-h.z1,l=dx*dx+dz*dz;
        const q=l?Math.max(0,Math.min(1,((o.x-h.x1)*dx+(o.z-h.z1)*dz)/l)):0;
        const pen=o.radius+h.r-Math.hypot(h.x1+dx*q-o.x,h.z1+dz*q-o.z);

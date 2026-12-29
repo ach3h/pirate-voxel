@@ -1,4 +1,5 @@
 import { navigateEnemy } from "./enemyNavigation.js";
+import { obstacleContains } from "./hullCollision.js";
 import { hullContact } from "./hullCollision.js";
 import { createVoxelShip } from "./ship.js";
 import { audio } from "./audio.js";
@@ -163,14 +164,25 @@ export function createBattleManager(scene, combat, callbacks = {}) {
 
       // 3) Broadside firing when player is near port or starboard arc within range
       if (dist <= 31.0 && !playerShip.sinking && !playerShip.dead) {
+        let landBetween = false;
+        for (const o of obstacles) {
+          const rx = playerShip.x - enemy.x, rz = playerShip.z - enemy.z;
+          const len2 = rx * rx + rz * rz;
+          const q = len2 > 0 ? Math.max(0, Math.min(1, ((o.x-enemy.x)*rx+(o.z-enemy.z)*rz)/len2)) : 0;
+          if (Math.hypot(enemy.x+rx*q-o.x, enemy.z+rz*q-o.z) > o.radius) continue;
+          for (let k=1; k<8; k++) {
+            if (obstacleContains(o, enemy.x+rx*k/8, enemy.z+rz*k/8)) { landBetween=true; break; }
+          }
+          if (landBetween) break;
+        }
         const rightX = Math.cos(enemy.heading);
         const rightZ = -Math.sin(enemy.heading);
         const nx = dx / dist;
         const nz = dz / dist;
         const sideDot = nx * rightX + nz * rightZ;
-        if (sideDot > 0.72) {
+        if (!landBetween && sideDot > 0.72) {
           combat.fireBroadside(enemy, +1);
-        } else if (sideDot < -0.72) {
+        } else if (!landBetween && sideDot < -0.72) {
           combat.fireBroadside(enemy, -1);
         }
       }

@@ -1,3 +1,4 @@
+import { obstacleContains } from "./hullCollision.js";
 import * as THREE from "three";
 import { buildVoxelGeometry, loadVoxGeometry } from "./voxLoader.js";
 import { sampleWaveAtWorld } from "./waves.js";
@@ -265,8 +266,7 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       // Check hit against islands/reefs (allows whipping around rocks!)
       if (state.status === "flying") {
         for (const obs of obstacles) {
-          const d = Math.hypot(state.hx - obs.x, state.hz - obs.z);
-          if (d <= obs.radius + 0.6) {
+          if (obstacleContains(obs, state.hx, state.hz, 0.6)) {
             state.status = "hooked";
             state.targetType = "obstacle";
             state.targetRef = obs;

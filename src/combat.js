@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { audio } from "./audio.js";
+import { obstacleContains } from "./hullCollision.js";
 import { buildVoxelGeometry } from "./voxLoader.js";
 import { createInstancedParticles } from "./particles.js";
 import { sampleWaveAtWorld } from "./waves.js";
@@ -337,8 +338,7 @@ export function createCombatSystem(scene, callbacks = {}) {
 
         // 2) Island / reef hit detection
         for (const obs of obstacles) {
-          const d = Math.hypot(b.x - obs.x, b.z - obs.z);
-          if (d <= obs.radius && b.y <= 4.2) {
+          if (b.y <= 4.2 && obstacleContains(obs, b.x, b.z)) {
             spawnHitExplosion(b.x, b.y, b.z, 1.0);
             removeBall(i);
             removed = true;

@@ -291,7 +291,7 @@ function updateFloatingTexts(dt) {
 const seabed = createSeabed(scene);
 const sea = createSea(scene);
 const waterArt = createWaterArt(sea, seabed);
-const islands = createIslands(scene);
+const islands = createIslands(scene, sea);
 const weatherOverlay = createWeatherOverlay(scene, weatherCanvas);
 
 const combat = createCombatSystem(scene, {
@@ -1008,6 +1008,7 @@ const api = {
       harpoon.effects.ready,
       harpoon.voxReadyPromise,
       waterArt.ready,
+      islands.ready,
       ...battle.enemies.map((e) => e.voxReadyPromise),
     ]);
     return {
