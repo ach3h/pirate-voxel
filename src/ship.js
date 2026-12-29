@@ -986,7 +986,11 @@ export function createVoxelShip(scene, options = {}) {
 
       const curSpeed = Math.hypot(this.vx, this.vz);
       const turnAuthority = 0.35 + 0.65 * Math.min(1.0, curSpeed / (cfg.vHalf * 0.85));
-      this.heading += this.rudder * cfg.maxTurnRate * handlingMult * turnAuthority * dt;
+      if (input.unstick && this.team === "enemy" && !this.isDragged) {
+        this.heading += this.rudder * cfg.maxTurnRate * handlingMult * Math.max(turnAuthority, 0.85) * dt;
+      } else {
+        this.heading += this.rudder * cfg.maxTurnRate * handlingMult * turnAuthority * dt;
+      }
 
       const sinH = Math.sin(this.heading);
       const cosH = Math.cos(this.heading);
@@ -1009,8 +1013,12 @@ export function createVoxelShip(scene, options = {}) {
       let vLat = this.vx * rightX + this.vz * rightZ;
 
       const baseTarget = this.sailLevel === 2 ? cfg.vFull : (this.sailLevel === 1 ? cfg.vHalf : 0);
-      const vTarget = baseTarget * this.windFactor * this.surfFactor * handlingMult;
-      const k = vTarget > vFwd ? cfg.kAcc : cfg.kDec;
+      let vTarget = baseTarget * this.windFactor * this.surfFactor * handlingMult;
+      if (input.reverse && this.team === "enemy" && !this.isDragged) {
+        vTarget = -Math.max(5.0, cfg.vHalf * 0.55);
+      }
+      const k = input.reverse && this.team === "enemy" && !this.isDragged
+        ? 2.5 : (vTarget > vFwd ? cfg.kAcc : cfg.kDec);
       vFwd += (vTarget - vFwd) * Math.min(1.0, k * dt);
       vLat *= Math.exp(-cfg.kLat * dt);
 
