@@ -789,8 +789,8 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     ribbonStats.worldPerPx = worldPerPx;
 
     const taut = state.status === "hooked" ? state.tension : 0;
-    const steel = [0xb4c1cb, 0xcdd8e0, 0xf4f9fc];
-    const bright = [0xd6e0e7, 0xe8f0f4, 0xffffff];
+    const steel = [0x8d9aa7, 0x9aa7b4, 0xb6c2cc];
+    const bright = [0xc9d4dd, 0xd8e2ea, 0xebf1f5];
     const mix = Math.min(1, taut * 1.2);
     const cols = [];
     for (let c = 0; c < 3; c++) {
