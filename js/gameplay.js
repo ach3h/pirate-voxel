@@ -104,7 +104,7 @@
       this.keys = this.keys || {};
 
       // 每局固定风向。
-      this.windAngle = Math.PI * 0.22;
+      this.windAngle = 53 * Math.PI / 180; // 美术角 −53°（逆时针为正），向右下方推进
       PV.windAngle = this.windAngle;
 
       this.islands = [];
@@ -117,9 +117,24 @@
       presets.forEach((p, i) => {
         this.islands.push({
           x: cx + p[0], y: cy + p[1], radius: p[2], reefRadius: p[2] * 2.55,
-          sprite: PV.Sprites.createIslandSprite(p[2], p[3], 101 + i * 101),
+          sprite: (() => {
+            const name = p[3] ? 'island_palm' : 'island_rock';
+            const art = PV.Assets.islands && (PV.Assets.islands[name] ||
+              PV.Assets.islands[p[3] ? 'island_palm' : 'island_rock']);
+            return art || PV.Sprites.createIslandSprite(p[2], p[3], 101 + i * 101);
+          })(),
         });
       });
+
+      // 沙洲与半沉船按美术原尺寸放置，碰撞范围与贴图一致。
+      for (const [name, dx, dy] of [['island_sandbar', -850, 120], ['island_wreck', 850, -40]]) {
+        const art = PV.Assets.islands && PV.Assets.islands[name];
+        const radius = art ? Math.round(art.radius * 2) : 30;
+        this.islands.push({
+          x: cx + dx, y: cy + dy, radius, reefRadius: radius * 2.55,
+          sprite: art || PV.Sprites.createIslandSprite(radius, false, 1500),
+        });
+      }
 
       // 装饰性珊瑚礁，不参与碰撞。
       this.reefs = [];
@@ -144,6 +159,7 @@
 
       this.player = new PV.Ship('player', cx, cy, -Math.PI * 0.25, true);
       this.harpoon = new PV.ChainHarpoon(this.player);
+      this.harpoon.game = this;
       this.enemies = [];
       this.camX = cx - this.width / 2;
       this.camY = cy - this.height / 2;
@@ -384,11 +400,12 @@
 
     spawnSplash(x, y, isWaveBlock) {
       const h = PV.Waves.getHeight(x, y, this.time, this.weather);
-      const used = this.spawnEffect('fx_splash', x, y, h, {
-        scale: isWaveBlock ? 1.65 : 0.9,
+      const bigArt = isWaveBlock && PV.Assets.fx('fx_splash_big');
+      const used = this.spawnEffect(bigArt ? 'fx_splash_big' : 'fx_splash', x, y, h, {
+        scale: isWaveBlock ? (bigArt ? 1 : 1.65) : 0.9,
         ground: true,
       });
-      if (isWaveBlock) {
+      if (isWaveBlock && !bigArt) {
         this.effects.push({ name: '_ring', x, y, z: h, age: 0, life: 0.7, ground: true });
       }
       // 保留少量飞溅碎片；没有纹理时完整回退到程序粒子。
@@ -658,6 +675,7 @@
           b.traveled += step / count;
           const ts = this.time - dt + hdt * (s + 1);
           const waveH = PV.Waves.getHeight(b.x, b.y, ts, this.weather);
+          const blockH = PV.Waves.getBlockHeight(b.x, b.y, ts, this.weather);
 
           // 1. 船体优先。
           for (const t of targets) {
@@ -672,7 +690,9 @@
                 if (b.isPlayer) this.stats.hits++;
                 this.spawnText(b.x, b.y - 18, '-' + Math.round(before - t.hp), b.isPlayer ? '#ffd166' : '#f87171');
                 this.addShake(2, 0.1);
-                this.spawnEffect('fx_muzzle_flash', b.x, b.y, b.z, { scale: 0.65, additive: true });
+                if (!this.spawnEffect('fx_hit_hull', b.x, b.y, b.z)) {
+                  this.spawnEffect('fx_muzzle_flash', b.x, b.y, b.z, { scale: 0.65, additive: true });
+                }
                 PV.Audio.playHit(false);
               }
               removed = true;
@@ -682,8 +702,8 @@
           if (removed) break;
 
           // 2. 海浪挡弹：出膛保护距离之外才判定。
-          if (b.traveled > C.safeDist && b.z - C.radius <= waveH + C.blockMargin) {
-            const crest = waveH >= this.weather.crestThreshold;
+          if (b.traveled > C.safeDist && b.z - C.radius <= blockH + C.blockMargin) {
+            const crest = PV.Waves.isBlockingCrest(blockH, this.weather);
             this.spawnSplash(b.x, b.y, crest);
             if (crest) {
               if (b.isPlayer) {

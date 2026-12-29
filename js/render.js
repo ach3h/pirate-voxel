@@ -105,6 +105,17 @@
 
       // 低频的颜色和光照在 4 世界像素网格上计算，再插值；泡沫线逐逻辑像素绘制。
       const deepC = w.deepColor, midC = w.midColor, shC = w.shallowColor;
+      const visualAt = (id) => ({
+        sunny: { bright: 40, dark: -35, foam: .70, shadow: .55 },
+        rain: { bright: 34, dark: -30, foam: .62, shadow: .60 },
+        storm: { bright: 46, dark: -40, foam: .56, shadow: .70 },
+      })[id] || { bright: 40, dark: -35, foam: .70, shadow: .55 };
+      let visual = visualAt(w.id);
+      if (w.from && w.to && w.blend < 1) {
+        const va = visualAt(w.from.id), vb = visualAt(w.to.id);
+        visual = {};
+        for (const key of Object.keys(va)) visual[key] = lerp(va[key], vb[key], w.blend);
+      }
       for (let j = pad; j <= gh + pad; j++) {
         const wy = camY + (j - pad) * step;
         const typ = Math.floor(wy / kpx);
@@ -146,9 +157,13 @@
           const ex = dx * 4.2, ey = dy * 4.2;
           const inv = 1 / Math.sqrt(ex * ex + ey * ey + 1);
           const diffuse = (-ex * lx - ey * ly + lz) * inv;
-          const light = clamp((diffuse - lz) * 175, -35, 40) + flash * (12 + 16 * clamp(RG[k] * invAmp, 0, 1));
-          CR[k] = r + light * .85;
-          CG[k] = g + light;
+          const raw = (diffuse - lz) * 175;
+          const shaped = raw > 0 ? clamp(raw / 24, 0, 1) * visual.bright :
+            clamp(raw / 24, -1, 0) * -visual.dark;
+          const trough = (1 - clamp(RG[k] * invAmp / .45, 0, 1)) * 10;
+          const light = shaped - trough + 4 + flash * (12 + 16 * clamp(RG[k] * invAmp, 0, 1));
+          CR[k] = r + light;
+          CG[k] = g + light + (1 - night) * 10;
           CB[k] = b + light;
         }
       }
@@ -156,7 +171,11 @@
       let foamCount = 0, ptr = 0;
       const shadowX = LX * 8 / step, shadowY = LY * 8 / step;
       const texX = Math.floor(t * 5), texY = Math.floor(t * 3);
-      const halfFoam = 1.65 + night * .3; // 世界像素；显示 ×2 时全宽约 3.3–3.9 屏幕像素
+      if (!this.foamDistance || this.foamDistance.length !== ow * oh) {
+        this.foamDistance = new Float32Array(ow * oh);
+      }
+      const FD = this.foamDistance;
+      FD.fill(1000);
 
       for (let py = 0; py < oh; py++) {
         const y = py * kpx, fy = y / step;
@@ -192,7 +211,7 @@
             const distance = u * (front ? .19 : .40) * wavelength;
 
             // 背光侧阴影带：向光源方向偏移 8 世界像素采样波高场。
-            if (front && distance < 10) {
+            if (front && distance <= 8) {
               const sx = fx + shadowX, sy = fy + shadowY;
               const si = Math.floor(sx), sj = Math.floor(sy);
               const ax = sx - si, ay = sy - sj;
@@ -200,30 +219,43 @@
               const lh = (HG[q0] + (HG[q0 + 1] - HG[q0]) * ax) * (1 - ay) +
                          (HG[q1] + (HG[q1 + 1] - HG[q1]) * ax) * ay;
               if (lh > h) {
-                const shadow = (1 - clamp((distance - 6) / 4, 0, 1)) * (1 - flash * .45);
-                r -= 25 * shadow; g -= 32 * shadow; b -= 30 * shadow;
+                const shadow = (1 - clamp((distance - 6.5) / 1.5, 0, 1) * .5) * (1 - flash * .45);
+                const dark = 55 * visual.shadow * shadow;
+                r -= dark; g -= dark; b -= dark;
               }
             }
 
-            // 泡沫只画在浪脊中央的细线上，用低频噪声断成若干段。
-            if (distance < halfFoam && h > w.crestThreshold) {
-              const along = -wx * windY + wy * windX;
-              const progress = wx * windX + wy * windY - (PV.OCEAN.speeds[w.id] || 58) * t;
-              const noise = Math.sin(along * .035 + Math.sin(along * .009 + progress * .013) * 1.8) * .8 +
-                            Math.sin(along * .09 + progress * .021) * .2;
-              if (noise > -.52 - night * .22) {
-                const alpha = .9 + night * .1;
-                r += (238 - r) * alpha;
-                g += (250 - g) * alpha;
-                b += (255 - b) * alpha;
-                foamCount++;
-              }
-            }
+            // 记录浪脊附近的有符号距离，稍后细化为 1 逻辑像素宽的白线。
+            if (rn > visual.foam && distance < 5) FD[ptr] = front ? distance : -distance;
           }
           r = r < 0 ? 0 : r > 255 ? 255 : r;
           g = g < 0 ? 0 : g > 255 ? 255 : g;
           b = b < 0 ? 0 : b > 255 ? 255 : b;
           packed[ptr++] = (255 << 24) | (b << 16) | (g << 8) | r;
+        }
+      }
+      // 沿波传播方向的主轴找出跨越浪脊的相邻像素，只选离浪脊最近的一个。
+      const verticalScan = Math.abs(windY) >= Math.abs(windX);
+      const stride = verticalScan ? ow : 1;
+      for (let py = 0; py < oh - (verticalScan ? 1 : 0); py++) {
+        for (let px = 0; px < ow - (verticalScan ? 0 : 1); px++) {
+          const q = py * ow + px, q2 = q + stride;
+          const d1 = FD[q], d2 = FD[q2];
+          if (d1 === 1000 || d2 === 1000 || (d1 < 0) === (d2 < 0)) continue;
+          const first = Math.abs(d1) <= Math.abs(d2);
+          const f = first ? q : q2;
+          const wx = camX + (f % ow) * kpx;
+          const wy = camY + Math.floor(f / ow) * kpx;
+          const along = -wx * windY + wy * windX;
+          const progress = wx * windX + wy * windY - (PV.OCEAN.speeds[w.id] || 58) * t;
+          const noise = Math.sin(along * .035 + Math.sin(along * .009 + progress * .013) * 1.8) * .8 +
+                        Math.sin(along * .09 + progress * .021) * .2;
+          if (noise <= -.30 - night * .30) continue;
+          const o = f * 4;
+          data[o] = night > .5 ? 196 : (noise > .4 ? 255 : 242);
+          data[o + 1] = night > .5 ? 220 : 254;
+          data[o + 2] = night > .5 ? 234 : 255;
+          foamCount++;
         }
       }
       this.foamCoverage = foamCount / (ow * oh);
@@ -294,6 +326,7 @@
         // 半隐式积分与实际炮弹一致；这里用解析式近似。
         const z = C.muzzleHeight + spec.cannonVz * time - 0.5 * PV.GRAVITY * time * time;
         const h = PV.Waves.getHeight(x, y, this.time + time, this.weather);
+        const blockH = PV.Waves.getBlockHeight(x, y, this.time + time, this.weather);
         for (const e of this.enemies) {
           if (!e.dead && !e.sinking && z > h && z <= h + C.hitHeight &&
               PV.Geometry.pointDistance(e, x, y) <= C.radius) {
@@ -302,7 +335,7 @@
           }
         }
         if (hit) break;
-        if (d > C.safeDist && z - C.radius <= h + C.blockMargin) {
+        if (d > C.safeDist && z - C.radius <= blockH + C.blockMargin) {
           blocked = { x, y, d };
           break;
         }
@@ -315,8 +348,8 @@
       if (len < 1) return;
       ctx.save();
       ctx.globalAlpha = alpha;
-      const aim = PV.Assets.ui('hud_aim_line');
-      if (aim && !blocked) {
+      const aim = PV.Assets.ui(blocked ? 'hud_aim_blocked_line' : 'hud_aim_line');
+      if (aim) {
         ctx.translate(x1, y1);
         ctx.rotate(Math.atan2(y2 - y1, x2 - x1));
         for (let d = 0; d < len; d += 64) {
@@ -376,12 +409,14 @@
         };
         if (pred.blocked) {
           const x = Math.round(marker.x - camX), y = Math.round(marker.y - camY);
-          ctx.save();
-          ctx.strokeStyle = '#e6fcff'; ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(x - 8, y + 2); ctx.quadraticCurveTo(x - 4, y - 5, x, y + 1);
-          ctx.quadraticCurveTo(x + 4, y - 5, x + 8, y + 2);
-          ctx.stroke(); ctx.restore();
+          if (!PV.Assets.drawUI(ctx, 'hud_aim_blocked_icon', x - 11, y - 9)) {
+            ctx.save();
+            ctx.strokeStyle = '#e6fcff'; ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x - 8, y + 2); ctx.quadraticCurveTo(x - 4, y - 5, x, y + 1);
+            ctx.quadraticCurveTo(x + 4, y - 5, x + 8, y + 2);
+            ctx.stroke(); ctx.restore();
+          }
         }
         if (pred.hit) this.drawCrosshair(pred.hit.x - camX, pred.hit.y - camY, 1);
         // 普通落点标记。
@@ -510,7 +545,9 @@
       for (const item of drawList) {
         if (item.kind === 'island') {
           const isl = item.obj;
-          PV.Sprites.drawStack(ctx, isl.sprite, isl.x - camX, isl.y - camY, 0, 0, 0, 0, 2, 0);
+          const native = isl.sprite.name === 'island_sandbar' || isl.sprite.name === 'island_wreck';
+          const islandScale = isl.sprite.islandArt ? (native ? 2 : isl.radius / isl.sprite.radius) : 2;
+          PV.Sprites.drawStack(ctx, isl.sprite, isl.x - camX, isl.y - camY, 0, 0, 0, 0, islandScale, 0);
           continue;
         }
         const s = item.obj;
@@ -534,6 +571,8 @@
           stack.art ? 2 : (s.spec.length / Math.max(8, stack.w * .7)),
           0, { pitch: pose.pitch, roll: pose.roll, flash: s.hitFlash > 0, hiddenLayers });
         ctx.restore();
+
+        if (s.isPlayer) this.renderHarpoonLauncher(s, x, y, lift);
 
         // 受损超过一半的船和沉船显示火焰。
         if ((s.hp < s.maxHp * .5 || s.sinking) && !s.dead) {
@@ -581,10 +620,12 @@
           ctx.stroke();
         }
         const by = y - b.z * V;
-        ctx.fillStyle = '#141a20';
-        ctx.beginPath(); ctx.arc(x, by, 3.5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = b.isPlayer ? '#d6d3c8' : '#ffb4a0';
-        ctx.fillRect(x - 1, by - 2, 2, 2);
+        if (!A.drawFx(ctx, 'fx_cannonball', x, by, 0, { frame: 0 })) {
+          ctx.fillStyle = '#141a20';
+          ctx.beginPath(); ctx.arc(x, by, 3.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = b.isPlayer ? '#d6d3c8' : '#ffb4a0';
+          ctx.fillRect(x - 1, by - 2, 2, 2);
+        }
       }
 
       for (const e of this.effects) {
@@ -612,6 +653,8 @@
         ctx.fillRect(Math.round(x / 2) * 2, Math.round(y / 2) * 2, Math.max(2, p.size), Math.max(2, p.size));
       }
       ctx.globalAlpha = 1;
+
+      this.renderBoundaryFog(camX, camY);
 
       const w = this.weather;
       // 夜间压暗。
@@ -865,9 +908,13 @@
       // 外圈风向箭头。
       ctx.save();
       ctx.translate(24, 24); ctx.rotate(this.windAngle);
-      ctx.fillStyle = '#67e8f9';
-      ctx.beginPath();
-      ctx.moveTo(23, 0); ctx.lineTo(17, -4); ctx.lineTo(17, 4); ctx.closePath(); ctx.fill();
+      const wind = PV.Assets.ui('hud_wind_arrow');
+      if (wind) ctx.drawImage(wind.image, 14.5, -4.5);
+      else {
+        ctx.fillStyle = '#67e8f9';
+        ctx.beginPath();
+        ctx.moveTo(23, 0); ctx.lineTo(17, -4); ctx.lineTo(17, 4); ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
     },
 
@@ -953,6 +1000,7 @@
       else if (harpoon.state === 'retracting') label = '鱼叉收回中';
       $('harpoon-badge').classList.toggle('hooked', harpoon.state === 'hooked');
       setText('harpoon-label', label);
+      this.updateArtHUD(label);
       setText('kill-count', this.stats.kills);
       setText('wave-block-count', this.stats.wavesBlocked);
       setText('wave-count', this.training ? '训练' : '第 ' + this.waveNumber + '/' + PV.ENCOUNTERS.length + ' 波');

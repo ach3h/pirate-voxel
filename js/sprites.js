@@ -402,7 +402,7 @@
 
       if (stack.shadow) {
         ctx.drawImage(stack.shadow, -ax * sc + 2, -ay * sc + 2, stack.w * sc, stack.h * sc);
-      } else {
+      } else if (!stack.islandArt) {
         ctx.fillStyle = 'rgba(4, 18, 32, 0.30)';
         ctx.beginPath();
         ctx.ellipse(2, 4, stack.w * sc * 0.34, stack.h * sc * (stack.art ? 0.14 : 0.28), 0, 0, Math.PI * 2);

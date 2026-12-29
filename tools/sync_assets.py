@@ -24,6 +24,16 @@ def main():
     for group in ("fx", "ui"):
         for item in meta.get(group, {}).values():
             files.add(item["file"])
+    for group in ("harpoon", "fx_extra", "ui_extra"):
+        for item in meta.get(group, {}).values():
+            if item.get("file"):
+                files.add(item["file"])
+    for item in meta.get("islands", {}).values():
+        directory = item.get("dir", "islands/")
+        if item.get("strip"):
+            files.add(directory + item["strip"])
+        if item.get("shore_foam"):
+            files.add(directory + item["shore_foam"])
     for f in sorted(files):
         if not (src / f).is_file():
             print("缺少资产，使用回退：", f)

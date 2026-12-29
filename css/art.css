@@ -97,3 +97,36 @@
 @media (max-width:480px) {
  .weapon-btn { left:auto; right:66px; bottom:160px; transform:none; }
 }
+
+.cannon-badge.replaced-by-art { display:none; }
+#art-reloads { display:flex; flex-direction:column; align-items:flex-start; gap:calc(4px * var(--ui-scale,1)); }
+.art-reload-row { display:flex; align-items:center; gap:6px; color:#f4ead5; font:12px/1 ui-monospace,monospace; text-shadow:1px 1px 2px #000; }
+.art-reload-row canvas { width:calc(44px * var(--ui-scale,1)); height:calc(24px * var(--ui-scale,1)); image-rendering:pixelated; display:block; }
+.art-reload-row.favorable canvas { box-shadow:0 0 7px rgba(125,235,220,.85); }
+.art-reload-row.denied { color:#ff8a78; }
+#art-harpoon { position:absolute; right:16px; bottom:calc(24px + 52px * var(--ui-scale,1)); display:flex; align-items:center; flex-direction:row-reverse; gap:6px; }
+#art-harpoon-icon { width:calc(52px * var(--ui-scale,1)); height:calc(52px * var(--ui-scale,1)); image-rendering:pixelated; display:block; }
+#art-harpoon-text { color:#f4ead5; background:rgba(16,26,38,.82); padding:3px 6px; font:11px ui-monospace,monospace; white-space:nowrap; }
+#minimap { bottom:calc(36px + 104px * var(--ui-scale,1)); }
+.weapon-btn { bottom:calc(30px + 104px * var(--ui-scale,1)); }
+#boundary-warning {
+ position:absolute; left:50%; top:10%; transform:translateX(-50%); display:flex; flex-direction:column;
+ align-items:center; gap:3px; pointer-events:none; white-space:nowrap; padding:7px 18px;
+ background:linear-gradient(90deg,transparent,rgba(30,16,8,.8),transparent);
+ color:#ffda8a; text-shadow:1px 2px 2px #000;
+}
+#boundary-warning b { font-size:18px; }
+#boundary-warning span { font-size:12px; color:#f4ead5; }
+@media (max-width:820px), (hover:none) and (pointer:coarse) {
+ #art-harpoon { right:8px; bottom:auto; top:calc(153px + 52px * var(--ui-scale,1)); }
+ #minimap { top:145px; bottom:auto; }
+ .weapon-btn { bottom:8px; }
+ #boundary-warning { top:24%; white-space:normal; text-align:center; width:65%; }
+}
+@media (max-width:480px) {
+ #art-harpoon { right:8px; top:210px; }
+ #art-harpoon-text { max-width:90px; white-space:normal; }
+ .weapon-btn { bottom:160px; }
+}
+
+.art-reload-row span { background:rgba(16,26,38,.72); padding:2px 5px; }

@@ -80,6 +80,9 @@
       this.tension = 0; this.taut = false;
       this.traveled = 0; this.stretchTime = 0;
       this.initNodes(this.tipX, this.tipY);
+      if (this.game && this.owner) {
+        this.game.spawnEffect('fx_harpoon_launch', this.tipX, this.tipY, this.owner.z + 6);
+      }
       PV.Audio.playHarpoon(false);
       return true;
     }
@@ -137,6 +140,7 @@
       }
       const a = this.getAnchor();
       this.restLength = clamp(Math.hypot(x - a.x, y - a.y), PV.HARPOON.minLength, PV.HARPOON.maxLength);
+      if (this.game) this.game.spawnEffect('fx_harpoon_hit', x, y, (type === 'ship' ? target.z : 0) + 10);
       const start = this.getAnchor();
       this.nodes.forEach((q, i) => {
         const f = i / (this.nodes.length - 1);
@@ -147,6 +151,15 @@
     }
 
     update(dt, enemies, islands, spawnSplash, spawnText, game) {
+      if (game) this.game = game;
+      if (game && this.state === 'hooked' && this.taut) {
+        this.pullFxTimer = (this.pullFxTimer || 0) - dt;
+        if (this.pullFxTimer <= 0) {
+          this.pullFxTimer = .65;
+          game.spawnEffect('fx_harpoon_pull_splash', this.tipX, this.tipY, 0,
+            { ground: true, scale: this.reeling ? 1 : .7 });
+        }
+      }
       if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
       if (this.state === 'idle') return;
       const H = PV.HARPOON;
@@ -380,6 +393,38 @@
       }
       ctx.stroke();
 
+      const A = PV.Assets;
+      const textureName = this.state !== 'hooked' ? 'normal' : this.taut ? 'taut' : 'slack';
+      const texture = A && A.harpoon ? A.harpoon('chain_strip_' + textureName) : null;
+      this.renderTexture = texture ? textureName : 'procedural';
+      if (texture) {
+        const k = PV.RENDER.displayScale;
+        const period = texture.tile_period || 8;
+        let distance = 0;
+        ctx.imageSmoothingEnabled = false;
+        for (let i = 0; i < nodes.length - 1; i++) {
+          const a = nodes[i], b = nodes[i + 1];
+          const ax = a.x - camX, ay = a.y - camY - a.z * V;
+          const bx = b.x - camX, by = b.y - camY - b.z * V;
+          const len = Math.hypot(bx - ax, by - ay) / k;
+          if (len < .001) continue;
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(Math.atan2(by - ay, bx - ax));
+          let used = 0;
+          while (used < len - .0001) {
+            const offset = distance % period;
+            const part = Math.min(period - offset, len - used);
+            // 最后不足一周期的片段按比例截取，保证相邻段纹理连续。
+            ctx.drawImage(texture.image, offset, 0, part, texture.image.naturalHeight,
+              used * k, -texture.image.naturalHeight * k / 2,
+              part * k + .15, texture.image.naturalHeight * k);
+            used += part;
+            distance += part;
+          }
+          ctx.restore();
+        }
+      } else {
       let link = 0;
       for (let i = 0; i < nodes.length - 1; i++) {
         const a = nodes[i], b = nodes[i + 1];
@@ -406,16 +451,45 @@
         }
       }
 
+      }
+
       const last = nodes[nodes.length - 1];
       const prev = nodes[nodes.length - 2];
       const tx = last.x - camX, ty = last.y - camY - last.z * V;
+      let headFrom = prev;
+      for (let i = nodes.length - 2; i >= 0; i--) {
+        headFrom = nodes[i];
+        if (Math.hypot(last.x - headFrom.x, last.y - headFrom.y) > 2) break;
+      }
+      const headAngle = Math.hypot(last.x - headFrom.x, last.y - headFrom.y) > .001 ?
+        Math.atan2(last.y - headFrom.y, last.x - headFrom.x) : this.owner.angle;
+      const heads = A && A.harpoon ? A.harpoon('harpoon_head_angles') : null;
+      const singleHead = A && A.harpoon ? A.harpoon('harpoon_head') : null;
       ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (heads) {
+        const n = heads.frames || 16;
+        // 第 0 帧指向右，逆时针为正；物理角度顺时针为正。
+        const frame = ((Math.round(-headAngle / (Math.PI * 2) * n) % n) + n) % n;
+        const k = PV.RENDER.displayScale;
+        this.headFrame = frame;
+        ctx.drawImage(heads.image, frame * heads.frame_w, 0, heads.frame_w, heads.frame_h,
+          Math.round(tx / k - heads.frame_w / 2) * k,
+          Math.round(ty / k - heads.frame_h / 2) * k,
+          heads.frame_w * k, heads.frame_h * k);
+      } else if (singleHead) {
+        const k = PV.RENDER.displayScale;
+        ctx.translate(tx, ty); ctx.rotate(headAngle);
+        ctx.drawImage(singleHead.image, -singleHead.size[0] * k / 2, -singleHead.size[1] * k / 2,
+          singleHead.size[0] * k, singleHead.size[1] * k);
+      } else {
       ctx.translate(tx, ty);
       ctx.rotate(Math.atan2(last.y - prev.y, last.x - prev.x));
       ctx.fillStyle = '#e2e8f0';
       ctx.beginPath();
       ctx.moveTo(7, 0); ctx.lineTo(-5, -5); ctx.lineTo(-2, 0); ctx.lineTo(-5, 5);
       ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
 
       if (this.state === 'hooked') {

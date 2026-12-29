@@ -359,10 +359,24 @@
         this.vx *= drag; this.vy *= drag;
       }
 
+      this.boundaryForceX = 0;
+      this.boundaryForceY = 0;
+      if (this.isPlayer) {
+        const b = PV.boundaryAt(this.x, this.y);
+        // 当前航行模型没有独立推力项：满帆启动时的加速度 = 最高速 × k_acc。
+        const fullThrust = spec.maxSpeed * spec.kAcc;
+        const force = fullThrust * PV.BOUNDARY.forceMultiplier;
+        const bx = b.fx * force, by = b.fy * force;
+        this.boundaryForceX = bx;
+        this.boundaryForceY = by;
+        this.vx += bx * dt;
+        this.vy += by * dt;
+      }
+
       this.x += this.vx * dt;
       this.y += this.vy * dt;
 
-      const margin = 60;
+      const margin = PV.BOUNDARY.hardMargin;
       if (this.x < margin) { this.x = margin; this.vx = Math.max(0, this.vx); this.vx += 120 * dt; }
       if (this.x > PV.WORLD.width - margin) { this.x = PV.WORLD.width - margin; this.vx = Math.min(0, this.vx); }
       if (this.y < margin) { this.y = margin; this.vy = Math.max(0, this.vy); }
@@ -601,12 +615,27 @@
           avoidY += oy / d * w;
         }
       }
-      const edge = 180;
-      if (this.x < edge) avoidX += (edge - this.x) / edge * 3;
-      if (this.y < edge) avoidY += (edge - this.y) / edge * 3;
-      if (this.x > PV.WORLD.width - edge) avoidX -= (this.x - PV.WORLD.width + edge) / edge * 3;
-      if (this.y > PV.WORLD.height - edge) avoidY -= (this.y - PV.WORLD.height + edge) / edge * 3;
       if (avoidX || avoidY) desiredAngle = Math.atan2(ay + avoidY, ax + avoidX);
+
+      // 边界优先：进入 200 px 后主动转向场内。
+      const edge = PV.BOUNDARY.enemyDistance;
+      let inX = 0, inY = 0;
+      if (this.x < edge) inX += 1 - Math.max(0, this.x) / edge + 0.5;
+      if (this.y < edge) inY += 1 - Math.max(0, this.y) / edge + 0.5;
+      if (this.x > PV.WORLD.width - edge) inX -= 1 - Math.max(0, PV.WORLD.width - this.x) / edge + 0.5;
+      if (this.y > PV.WORLD.height - edge) inY -= 1 - Math.max(0, PV.WORLD.height - this.y) / edge + 0.5;
+      this.boundaryAvoid = inX !== 0 || inY !== 0;
+      if (this.boundaryAvoid) {
+        // 若已朝向场内，保留适度的横向分量，使转向平滑。
+        const n = Math.hypot(inX, inY);
+        inX /= n; inY /= n;
+        const dx0 = Math.cos(desiredAngle), dy0 = Math.sin(desiredAngle);
+        const inward = dx0 * inX + dy0 * inY;
+        const tx = dx0 - inward * inX, ty = dy0 - inward * inY;
+        desiredAngle = Math.atan2(inY + ty * 0.35, inX + tx * 0.35);
+        const turn = Math.abs(normAngle(desiredAngle - this.angle));
+        power = turn > 1.2 ? 0.45 : Math.max(power, 0.7);
+      }
 
       // 开火预警及攻击令牌。
       const canAttack = (this.aiState === 'broadside' || this.aiState === 'reposition' ||
@@ -662,6 +691,18 @@
     if (a < 110) return w.side;
     if (a < 130) return mix(w.side, w.head, (a - 110) / 20);
     return w.head;
+  };
+  PV.boundaryAt = function (x, y) {
+    const d = PV.BOUNDARY.playerDistance;
+    // 从 160 px 开始线性增强，到硬边界（60 px）达到最大推回力。
+    const hard = PV.BOUNDARY.hardMargin;
+    const level = (v) => clamp((d - v) / (d - hard), 0, 1);
+    const left = level(x), right = level(PV.WORLD.width - x);
+    const top = level(y), bottom = level(PV.WORLD.height - y);
+    return {
+      fx: left - right, fy: top - bottom,
+      strength: Math.max(left, right, top, bottom),
+    };
   };
   PV.Ship = Ship;
 })(window);

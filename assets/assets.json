@@ -616,6 +616,610 @@
   "overview": "preview/overview.png",
   "mock": "preview/overview_mock_480x360.png",
   "mock_2x": "preview/overview_mock_960x720.png",
-  "night": "preview/overview_night_480x360.png"
+  "night": "preview/overview_night_480x360.png",
+  "wave_ref": "preview/wave_ref.png"
+ },
+ "islands": {
+  "island_sandbar": {
+   "name": "island_sandbar",
+   "slice_w": 48,
+   "slice_h": 48,
+   "layers": 6,
+   "strip": "island_sandbar_strip.png",
+   "strip_size": [
+    288,
+    48
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_sandbar_slices/",
+   "voxels_per_layer": [
+    807,
+    652,
+    303,
+    58,
+    0,
+    0
+   ],
+   "anchor": [
+    24.0,
+    24.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_sandbar_voxels.npy",
+   "note": "小沙洲：低矮沙滩，无植被",
+   "dir": "islands/",
+   "shore_foam": "island_sandbar_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "island_palm": {
+   "name": "island_palm",
+   "slice_w": 80,
+   "slice_h": 80,
+   "layers": 30,
+   "strip": "island_palm_strip.png",
+   "strip_size": [
+    2400,
+    80
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_palm_slices/",
+   "voxels_per_layer": [
+    635,
+    927,
+    69,
+    116,
+    187,
+    293,
+    274,
+    64,
+    67,
+    22,
+    6,
+    6,
+    6,
+    6,
+    7,
+    20,
+    40,
+    34,
+    44,
+    53,
+    17,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "anchor": [
+    40.0,
+    40.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_palm_voxels.npy",
+   "note": "中岛：沙滩 + 草地 + 棕榈树 + 岩石",
+   "dir": "islands/",
+   "shore_foam": "island_palm_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "island_rock": {
+   "name": "island_rock",
+   "slice_w": 64,
+   "slice_h": 64,
+   "layers": 22,
+   "strip": "island_rock_strip.png",
+   "strip_size": [
+    1408,
+    64
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_rock_slices/",
+   "voxels_per_layer": [
+    1413,
+    1340,
+    1322,
+    1172,
+    1115,
+    973,
+    841,
+    713,
+    540,
+    392,
+    254,
+    135,
+    52,
+    29,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "anchor": [
+    32.0,
+    32.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_rock_voxels.npy",
+   "note": "岩石岛：灰色礁岩，少量苔藓",
+   "dir": "islands/",
+   "shore_foam": "island_rock_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "island_wreck": {
+   "name": "island_wreck",
+   "slice_w": 56,
+   "slice_h": 40,
+   "layers": 12,
+   "strip": "island_wreck_strip.png",
+   "strip_size": [
+    672,
+    40
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_wreck_slices/",
+   "voxels_per_layer": [
+    450,
+    450,
+    196,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    14,
+    2,
+    2
+   ],
+   "anchor": [
+    28.0,
+    20.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_wreck_voxels.npy",
+   "note": "半沉船残骸（浅海中露出）",
+   "dir": "islands/",
+   "shore_foam": "island_wreck_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "prop_palm": {
+   "name": "prop_palm",
+   "slice_w": 20,
+   "slice_h": 20,
+   "layers": 18,
+   "strip": "prop_palm_strip.png",
+   "strip_size": [
+    360,
+    20
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_palm_slices/",
+   "voxels_per_layer": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    4,
+    14,
+    31,
+    18,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "anchor": [
+    10.0,
+    10.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_palm_voxels.npy",
+   "note": "单独棕榈树",
+   "dir": "islands/"
+  },
+  "prop_rock": {
+   "name": "prop_rock",
+   "slice_w": 10,
+   "slice_h": 10,
+   "layers": 5,
+   "strip": "prop_rock_strip.png",
+   "strip_size": [
+    50,
+    10
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_rock_slices/",
+   "voxels_per_layer": [
+    32,
+    20,
+    14,
+    11,
+    0
+   ],
+   "anchor": [
+    5.0,
+    5.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_rock_voxels.npy",
+   "note": "单独岩石",
+   "dir": "islands/"
+  },
+  "prop_crate": {
+   "name": "prop_crate",
+   "slice_w": 8,
+   "slice_h": 8,
+   "layers": 6,
+   "strip": "prop_crate_strip.png",
+   "strip_size": [
+    48,
+    8
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_crate_slices/",
+   "voxels_per_layer": [
+    36,
+    36,
+    36,
+    36,
+    36,
+    0
+   ],
+   "anchor": [
+    4.0,
+    4.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_crate_voxels.npy",
+   "note": "木箱",
+   "dir": "islands/"
+  },
+  "prop_barrel": {
+   "name": "prop_barrel",
+   "slice_w": 8,
+   "slice_h": 8,
+   "layers": 8,
+   "strip": "prop_barrel_strip.png",
+   "strip_size": [
+    64,
+    8
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_barrel_slices/",
+   "voxels_per_layer": [
+    24,
+    32,
+    32,
+    32,
+    32,
+    32,
+    24,
+    0
+   ],
+   "anchor": [
+    4.0,
+    4.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_barrel_voxels.npy",
+   "note": "木桶",
+   "dir": "islands/"
+  },
+  "prop_bush": {
+   "name": "prop_bush",
+   "slice_w": 10,
+   "slice_h": 10,
+   "layers": 6,
+   "strip": "prop_bush_strip.png",
+   "strip_size": [
+    60,
+    10
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_bush_slices/",
+   "voxels_per_layer": [
+    52,
+    41,
+    32,
+    25,
+    16,
+    0
+   ],
+   "anchor": [
+    5.0,
+    5.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_bush_voxels.npy",
+   "note": "灌木",
+   "dir": "islands/"
+  }
+ },
+ "harpoon": {
+  "harpoon_head": {
+   "file": "harpoon/harpoon_head.png",
+   "size": [
+    12,
+    7
+   ],
+   "anchor": [
+    6.0,
+    3.5
+   ],
+   "direction": "指向右（+x），0°=右，逆时针为正",
+   "note": "鱼叉头"
+  },
+  "harpoon_head_angles": {
+   "file": "harpoon/harpoon_head_angles.png",
+   "frames": 16,
+   "frame_w": 16,
+   "frame_h": 16,
+   "layout": "horizontal",
+   "angle_step_deg": 22.5,
+   "note": "16 个方向预渲染，第 i 帧角度 = i×22.5°"
+  },
+  "chain_links": {
+   "file": "harpoon/chain_links.png",
+   "cell": [
+    8,
+    5
+   ],
+   "rows": [
+    "normal",
+    "slack",
+    "taut"
+   ],
+   "cols": [
+    "flat（横向，看到环面）",
+    "edge（纵向，看到环边）"
+   ],
+   "note": "单节链环；行距 5，列位置 x=0 与 x=9"
+  },
+  "chain_strip_normal": {
+   "file": "harpoon/chain_strip_normal.png",
+   "size": [
+    32,
+    5
+   ],
+   "tile_period": 8,
+   "note": "锁链平铺条，沿 +x 无缝重复，周期 8 逻辑像素；普通"
+  },
+  "chain_strip_slack": {
+   "file": "harpoon/chain_strip_slack.png",
+   "size": [
+    32,
+    5
+   ],
+   "tile_period": 8,
+   "note": "锁链平铺条，沿 +x 无缝重复，周期 8 逻辑像素；松弛：偏暗灰蓝 #94a3b8，允许弯曲下垂"
+  },
+  "chain_strip_taut": {
+   "file": "harpoon/chain_strip_taut.png",
+   "size": [
+    32,
+    5
+   ],
+   "tile_period": 8,
+   "note": "锁链平铺条，沿 +x 无缝重复，周期 8 逻辑像素；张紧：拉直、偏亮金黄 #ffd166"
+  },
+  "harpoon_launcher": {
+   "file": "harpoon/harpoon_launcher.png",
+   "frames": 2,
+   "frame_w": 18,
+   "frame_h": 11,
+   "layout": "horizontal",
+   "frames_note": [
+    "loaded 已装填",
+    "empty 已发射"
+   ],
+   "anchor": [
+    9,
+    5.5
+   ],
+   "note": "船上鱼叉发射器，指向右，画在甲板层之上"
+  },
+  "fx_harpoon_hit": {
+   "file": "harpoon/fx_harpoon_hit.png",
+   "frames": 5,
+   "frame_w": 24,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 14,
+   "note": "鱼叉命中/钩住：火花 + 木屑，5 帧"
+  },
+  "fx_harpoon_pull_splash": {
+   "file": "harpoon/fx_harpoon_pull_splash.png",
+   "frames": 6,
+   "frame_w": 32,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "拉扯时的水花，6 帧"
+  },
+  "fx_harpoon_launch": {
+   "file": "harpoon/fx_harpoon_launch.png",
+   "frames": 3,
+   "frame_w": 16,
+   "frame_h": 16,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "发射瞬间的小水花/烟，3 帧"
+  }
+ },
+ "fx_extra": {
+  "fx_splash_big": {
+   "file": "fx/fx_splash_big.png",
+   "frames": 6,
+   "frame_w": 40,
+   "frame_h": 40,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "C-05 炮弹被浪吞没的大水花：6 帧，40×40，大水柱 + 泡沫圈 + 深蓝描边，约 0.5 s"
+  },
+  "fx_hit_hull": {
+   "file": "fx/fx_hit_hull.png",
+   "frames": 5,
+   "frame_w": 24,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 14,
+   "note": "C-06 命中船体：火花 + 木屑，5 帧"
+  },
+  "fx_cannonball": {
+   "file": "fx/fx_cannonball.png",
+   "size": [
+    5,
+    5
+   ],
+   "anchor": [
+    2.5,
+    2.5
+   ],
+   "note": "C-01 炮弹"
+  }
+ },
+ "ui_extra": {
+  "hud_aim_blocked_line": {
+   "file": "ui/hud_aim_blocked_line.png",
+   "size": [
+    32,
+    3
+   ],
+   "note": "F-07 瞄准线被浪阻挡：蓝白虚线，沿瞄准方向平铺"
+  },
+  "hud_aim_blocked_icon": {
+   "file": "ui/hud_aim_blocked_icon.png",
+   "size": [
+    11,
+    9
+   ],
+   "note": "F-07 阻挡点的小浪花图标"
+  },
+  "hud_reload_Q_ready": {
+   "file": "ui/hud_reload_Q_ready.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 左舷装填指示：完成"
+  },
+  "hud_reload_Q_loading": {
+   "file": "ui/hud_reload_Q_loading.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 左舷装填指示：装填中（示例 50%）"
+  },
+  "hud_reload_E_ready": {
+   "file": "ui/hud_reload_E_ready.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 右舷装填指示：完成"
+  },
+  "hud_reload_E_loading": {
+   "file": "ui/hud_reload_E_loading.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 右舷装填指示：装填中（示例 50%）"
+  },
+  "hud_harpoon_ready": {
+   "file": "ui/hud_harpoon_ready.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：就绪"
+  },
+  "hud_harpoon_cooldown": {
+   "file": "ui/hud_harpoon_cooldown.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：冷却"
+  },
+  "hud_harpoon_hooked_slack": {
+   "file": "ui/hud_harpoon_hooked_slack.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：已钩住·松弛"
+  },
+  "hud_harpoon_hooked_taut": {
+   "file": "ui/hud_harpoon_hooked_taut.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：已钩住·张紧"
+  },
+  "hud_wind_arrow": {
+   "file": "ui/hud_wind_arrow.png",
+   "size": [
+    9,
+    9
+   ],
+   "note": "F-04 风向箭头，绕罗盘中心旋转"
+  }
+ },
+ "waves": {
+  "generator": "tools/waves_vis.py（参考实现，开发可按 art-spec 浪墙章节在 shader/程序中复现）",
+  "light_dir": [
+   -0.6,
+   -0.8
+  ],
+  "default_direction_deg": -53,
+  "reference": "preview/wave_ref.png",
+  "weather": {
+   "sunny": {
+    "file": "sea/waves_sunny_480x360.png",
+    "bright": 40,
+    "dark": -35,
+    "wavelength_logical": 72,
+    "foam_threshold": 0.7,
+    "shadow_strength": 0.55,
+    "foam_fraction": 0.002
+   },
+   "rain": {
+    "file": "sea/waves_rain_480x360.png",
+    "bright": 34,
+    "dark": -30,
+    "wavelength_logical": 58,
+    "foam_threshold": 0.62,
+    "shadow_strength": 0.6,
+    "foam_fraction": 0.0046
+   },
+   "storm": {
+    "file": "sea/waves_storm_480x360.png",
+    "bright": 46,
+    "dark": -40,
+    "wavelength_logical": 50,
+    "foam_threshold": 0.56,
+    "shadow_strength": 0.7,
+    "foam_fraction": 0.0066
+   }
+  },
+  "rules": "起伏靠 N·L 明暗；白沫只在浪脊细线；背光侧阴影带；泡沫面积 ≤ 8%",
+  "height_sample": "sea/waves_height_sunny_480x360.png"
  }
 }

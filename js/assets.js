@@ -57,7 +57,13 @@
     fx(name) {
       const m = this.meta && this.meta.fx && this.meta.fx[name];
       const image = m && images.get(m.file);
-      return image ? { ...m, image } : null;
+      if (!image) return null;
+      return image ? {
+        ...m, image,
+        frames: m.frames || 1,
+        frame_w: m.frame_w || (m.size && m.size[0]) || image.naturalWidth,
+        frame_h: m.frame_h || (m.size && m.size[1]) || image.naturalHeight,
+      } : null;
     },
     ui(name) {
       const m = this.meta && this.meta.ui && this.meta.ui[name];
@@ -78,7 +84,21 @@
         } catch (e) { /* 使用随页面打包的元数据 */ }
       }
       meta = meta || global.PV_ASSET_MANIFEST || null;
+      if (!meta) {
+        this.ready = true;
+        return;
+      }
+      // 新资产位于附加分组，合并后沿用原有的特效和 UI 接口。
+      meta = {
+        ...meta,
+        fx: { ...(meta.fx || {}), ...(meta.fx_extra || {}) },
+        ui: { ...(meta.ui || {}), ...(meta.ui_extra || {}) },
+      };
+      for (const [name, item] of Object.entries(meta.harpoon || {})) {
+        if (name.startsWith('fx_')) meta.fx[name] = item;
+      }
       this.meta = meta;
+      this.islands = {};
       if (!meta) {
         this.ready = true;
         return;
@@ -96,6 +116,14 @@
       for (const p of [...(sea.tiles || []), ...(sea.reefs || [])]) paths.add(p);
       for (const group of ['fx', 'ui']) {
         for (const item of Object.values(meta[group] || {})) paths.add(item.file);
+      }
+      for (const item of Object.values(meta.harpoon || {})) {
+        if (item.file) paths.add(item.file);
+      }
+      for (const item of Object.values(meta.islands || {})) {
+        const dir = item.dir || 'islands/';
+        if (item.strip) paths.add(dir + item.strip);
+        if (item.shore_foam) paths.add(dir + item.shore_foam);
       }
       await Promise.all([...paths].map(async (p) => {
         if (!(await loadImage(p))) this.missing.push(p);
@@ -132,6 +160,45 @@
           shadow: images.get('ships/' + s.shadow) || null,
         };
       }
+      for (const [name, item] of Object.entries(meta.islands || {})) {
+        const dir = item.dir || 'islands/';
+        const strip = images.get(dir + item.strip);
+        if (!strip || strip.naturalWidth < item.slice_w * item.layers || strip.naturalHeight < item.slice_h) continue;
+        const layers = [];
+        let minX = item.slice_w, maxX = -1, minY = item.slice_h, maxY = -1;
+        for (let i = 0; i < item.layers; i++) {
+          if (item.voxels_per_layer && item.voxels_per_layer[i] === 0) {
+            layers.push(null); continue;
+          }
+          const c = document.createElement('canvas');
+          c.width = item.slice_w; c.height = item.slice_h;
+          const cx = c.getContext('2d', { willReadFrequently: true });
+          cx.drawImage(strip, i * item.slice_w, 0, item.slice_w, item.slice_h, 0, 0, item.slice_w, item.slice_h);
+          layers.push(c);
+        }
+        // 根据低层切片估计水面轮廓，使绘制尺寸与碰撞半径接近。
+        try {
+          for (let i = 0; i < Math.min(3, layers.length); i++) {
+            if (!layers[i]) continue;
+            const d = layers[i].getContext('2d').getImageData(0, 0, item.slice_w, item.slice_h).data;
+            for (let y = 0; y < item.slice_h; y++) for (let x = 0; x < item.slice_w; x++) {
+              if (d[(y * item.slice_w + x) * 4 + 3] > 0) {
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+              }
+            }
+          }
+        } catch (e) { /* file:// 下使用默认尺寸 */ }
+        const ax = item.anchor ? item.anchor[0] : item.slice_w / 2;
+        const ay = item.anchor ? item.anchor[1] : item.slice_h / 2;
+        const radius = maxX >= 0 ? ((maxX - minX + 1) + (maxY - minY + 1)) / 4 : Math.min(item.slice_w, item.slice_h) * .38;
+        this.islands[name] = {
+          name, art: false, islandArt: true, layers,
+          w: item.slice_w, h: item.slice_h, anchor: [ax, ay],
+          radius, foam: item.shore_foam ? images.get(dir + item.shore_foam) || null : null,
+          shadow: null,
+        };
+      }
       for (const p of [...(sea.tiles || []), sea.depth]) readPixels(p);
       this.loaded = images.size;
       this.ready = true;
@@ -161,6 +228,12 @@
       ctx.drawImage(f.image, frame * f.frame_w, 0, f.frame_w, f.frame_h, -w * ax, -h * ay, w, h);
       ctx.restore();
       return true;
+    },
+
+    harpoon(name) {
+      const m = this.meta && this.meta.harpoon && this.meta.harpoon[name];
+      const image = m && images.get(m.file);
+      return image ? { ...m, image } : null;
     },
 
     drawUI(ctx, name, x, y) {

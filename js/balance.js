@@ -2,7 +2,8 @@
   'use strict';
   const PV = global.PV;
 
-  PV.VERSION = '0.2.0';
+  PV.VERSION = '0.3.0';
+  PV.BOUNDARY = { playerDistance: 160, forceMultiplier: 1.2, enemyDistance: 200, hardMargin: 60 };
   Object.assign(PV.WORLD, {
     pixelScale: 2,
     seaBufferScale: 4,
@@ -74,7 +75,7 @@
       '最大飞行时间': [PV.CANNON, 'maxFlight'],
     },
     '波浪': {
-      '主涌浪波长': [PV.WAVE_CONFIG, 'wavelength'],
+      
       '交叉涌浪波长': [PV.WAVE_CONFIG, 'crossWavelength'],
     },
     '风向': {
@@ -142,6 +143,15 @@
         count++;
         if (cat === '船只' && ships[obj] && shipFields[param]) {
           ships[obj][shipFields[param]] = n;
+        } else if (cat === '边界' && obj === '通用') {
+          const key = { '玩家软推回距离': 'playerDistance', '推回力倍率': 'forceMultiplier', '敌船掉头距离': 'enemyDistance' }[param];
+          if (key) PV.BOUNDARY[key] = n;
+        } else if (cat === '波浪' && obj === '按天气' &&
+                   ['主涌浪波长', '主涌浪速度', '挡弹系数blockScale'].includes(param)) {
+          if (!PV.OCEAN) PV.OCEAN = { wavelengths: {}, speeds: {}, blockScale: {} };
+          const target = param === '主涌浪波长' ? PV.OCEAN.wavelengths :
+            param === '主涌浪速度' ? PV.OCEAN.speeds : PV.OCEAN.blockScale;
+          PV.WEATHER_ORDER.forEach((id, i) => { target[id] = Number(row[3 + i]); });
         } else if (weatherFields[param] && obj === '按天气') {
           PV.WEATHER_ORDER.forEach((id, i) => { PV.WEATHERS[id][weatherFields[param]] = Number(row[3 + i]); });
         } else if (generic[cat] && generic[cat][param]) {

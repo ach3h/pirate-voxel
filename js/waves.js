@@ -10,14 +10,22 @@
   ];
 
   // 附录 A：浪墙方向随风向；天气越坏，浪墙越密。
-  // 这是渲染与炮弹判定共用的唯一波高场。
-  PV.OCEAN = {
+  // 这是渲染与炮弹判定共用的波高场；附录 B 规定挡弹只取其中的涌浪分量。
+  const oceanDefaults = {
     light: [-0.6, -0.8],
     vertical: 0.45,
     speeds: { sunny: 58, rain: 70, storm: 90 },
     wavelengths: { sunny: 250, rain: 190, storm: 145 },
     originalWavelength: 460,
+    // 附录 B：画面浪高不变，挡弹只计算涌浪墙并单独缩放。
+    blockScale: { sunny: 0.8, rain: 0.85, storm: 0.7 },
   };
+
+  const savedOcean = PV.OCEAN || {};
+  for (const key of ['speeds', 'wavelengths', 'blockScale']) {
+    if (savedOcean[key]) Object.assign(oceanDefaults[key], savedOcean[key]);
+  }
+  PV.OCEAN = Object.assign(savedOcean, oceanDefaults);
 
   const LUT_N = 1024;
   const ridge = new Float32Array(LUT_N + 1);
@@ -127,6 +135,16 @@
     return out;
   }
 
+  function blockField(x, y, t, w) {
+    const c = prepare(t, w);
+    const bp = lut((-x * c.dy + y * c.dx) * 0.0045 + t * 0.4);
+    const j = lut((x * c.dx + y * c.dy) * c.k + c.off + SIN[bp] * 1.15);
+    const scale = PV.OCEAN.blockScale[c.id];
+    const j2 = lut(x * c.qx + y * c.qy + c.off2);
+    const swell = ridge[j] + cross[j2] * 0.22 - 0.22;
+    return swell * c.amp * (scale === undefined ? 1 : scale);
+  }
+
   PV.Waves = {
     components: COMPONENTS,
 
@@ -155,6 +173,32 @@
         return a + (b - a) * w.blend;
       }
       return field(x, y, t, w.to && w.blend >= 1 ? w.to : w, sampleOut, false).h;
+    },
+
+    // 挡弹用的涌浪墙高度；碎浪仅参与显示和船体起伏。
+    getBlockHeight(x, y, t, weather) {
+      const w = weather || PV.WEATHERS.sunny;
+      if (w.from && w.to && w.blend < 1) {
+        const a = blockField(x, y, t, w.from);
+        const b = blockField(x, y, t, w.to);
+        return a + (b - a) * w.blend;
+      }
+      return blockField(x, y, t, w.to && w.blend >= 1 ? w.to : w);
+    },
+
+    // 按缩放前的涌浪高度区分浪峰吞弹与普通落水，和画面上的浪脊保持一致。
+    isBlockingCrest(h, weather) {
+      const w = weather || PV.WEATHERS.sunny;
+      const scaleAt = (q) => {
+        const v = PV.OCEAN.blockScale[q.id];
+        return v === undefined ? 1 : v;
+      };
+      let scale = scaleAt(w);
+      if (w.from && w.to) {
+        const f = w.blend;
+        scale = f < 1 ? scaleAt(w.from) + (scaleAt(w.to) - scaleAt(w.from)) * f : scaleAt(w.to);
+      }
+      return scale > 0 && h >= w.crestThreshold * scale;
     },
 
     getSlope(x, y, t, weather) {
