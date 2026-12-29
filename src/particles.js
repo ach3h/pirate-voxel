@@ -57,7 +57,7 @@ export function createInstancedParticles(scene) {
     const opacity = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1);
     opacity.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute("particleOpacity", opacity);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.FrontSide });
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = "attribute float particleOpacity;\nvarying float vParticleOpacity;\nvarying float vParticleLight;\n" + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",

@@ -1,0 +1,2093 @@
+{
+ "project": "pirate-voxel",
+ "logical_resolution": [
+  480,
+  360
+ ],
+ "display_scale": 2,
+ "palette": {
+  "hull_dark": "#3f2414",
+  "hull_shade": "#5a3219",
+  "hull": "#75482e",
+  "hull_light": "#8f5a33",
+  "plank_dark": "#5e3a20",
+  "trim": "#c9a04e",
+  "trim_light": "#f0cf72",
+  "outline": "#2a170c",
+  "deck_dark": "#8a5a2b",
+  "deck": "#b8823f",
+  "deck_light": "#d09a4e",
+  "deck_line": "#7a4c24",
+  "mast": "#5a3620",
+  "mast_light": "#7d4e2c",
+  "yard": "#6b4226",
+  "sail_white": "#fbf6ea",
+  "sail_shade": "#e6d8c4",
+  "sail_dark": "#c9b69e",
+  "sail_red": "#d8262f",
+  "sail_red_dk": "#a31d28",
+  "sail_black": "#2b2530",
+  "sail_black_l": "#3d3544",
+  "emblem": "#e8e2d4",
+  "flag_black": "#23202a",
+  "flag_red": "#c8202c",
+  "flag_white": "#f4efe2",
+  "cannon": "#1e1c22",
+  "window": "#f2c14e",
+  "window_dk": "#3b2a1a",
+  "rope": "#3a2818",
+  "lantern": "#ffd27a",
+  "foam": "#e8fbff"
+ },
+ "sea_palette": {
+  "shallow_hi": "#5fd3df",
+  "shallow": "#2fc0cf",
+  "shallow_mid": "#1cb0c2",
+  "shallow_lo": "#12a6bb",
+  "shallow_pale": "#4bb6ae",
+  "mid": "#1a8fb0",
+  "deep_light": "#3492bd",
+  "deep": "#1070aa",
+  "deep_mid": "#0b5a99",
+  "deep_dark": "#084681",
+  "deep_abyss": "#063a70",
+  "coral_sand": "#84d3b3",
+  "coral_light": "#a6e0bf",
+  "coral": "#5fbfa0",
+  "coral_dark": "#2a96ac",
+  "reef_shadow": "#3f8f95",
+  "rock": "#4f8a86",
+  "foam": "#e6fcff",
+  "foam_mid": "#b4f1f2",
+  "foam_edge": "#94ebe9",
+  "caustic": "#8fe6ea"
+ },
+ "night_palette": {
+  "shallow_hi": "#2b6274",
+  "shallow": "#22536a",
+  "shallow_mid": "#1d4a60",
+  "shallow_lo": "#1a3f4e",
+  "shallow_pale": "#234f5c",
+  "mid": "#173a50",
+  "deep_light": "#1a3a58",
+  "deep": "#132f4c",
+  "deep_mid": "#0f2642",
+  "deep_dark": "#0c1e38",
+  "deep_abyss": "#070922",
+  "coral_sand": "#2f5f66",
+  "coral_light": "#3a6e70",
+  "coral": "#284f5a",
+  "coral_dark": "#1c3e50",
+  "reef_shadow": "#1a3848",
+  "rock": "#1e3c48",
+  "foam": "#9fc6d8",
+  "foam_mid": "#6f9cb4",
+  "foam_edge": "#4f7e9a",
+  "caustic": "#3a7088"
+ },
+ "ships": {
+  "ship_player": {
+   "name": "ship_player",
+   "slice_w": 72,
+   "slice_h": 72,
+   "layers": 48,
+   "strip": "ship_player_strip.png",
+   "strip_size": [
+    3456,
+    72
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_player_slices/",
+   "voxels_per_layer": [
+    612,
+    612,
+    612,
+    612,
+    612,
+    612,
+    612,
+    239,
+    172,
+    159,
+    27,
+    3,
+    3,
+    53,
+    72,
+    65,
+    91,
+    111,
+    119,
+    127,
+    125,
+    119,
+    117,
+    99,
+    85,
+    84,
+    69,
+    58,
+    68,
+    70,
+    73,
+    73,
+    81,
+    75,
+    74,
+    54,
+    59,
+    34,
+    35,
+    18,
+    22,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0
+   ],
+   "title": "玩家船·三桅帆船",
+   "anchor": [
+    36.0,
+    36.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 6,
+   "hull_length_voxels": 46,
+   "beam_voxels": 17,
+   "mast_count": 3,
+   "content_bbox": {
+    "x": [
+     10,
+     64
+    ],
+    "y": [
+     22,
+     50
+    ],
+    "z": [
+     0,
+     44
+    ]
+   },
+   "foam": "ship_player_foam.png",
+   "shadow": "ship_player_shadow.png",
+   "voxels": "ship_player_voxels.npy",
+   "sail_style": "stripes",
+   "preview": "ships/preview/ship_player_angles.png"
+  },
+  "ship_enemy_sloop": {
+   "name": "ship_enemy_sloop",
+   "slice_w": 48,
+   "slice_h": 48,
+   "layers": 32,
+   "strip": "ship_enemy_sloop_strip.png",
+   "strip_size": [
+    1536,
+    48
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_enemy_sloop_slices/",
+   "voxels_per_layer": [
+    236,
+    236,
+    236,
+    236,
+    236,
+    97,
+    47,
+    43,
+    13,
+    22,
+    17,
+    17,
+    25,
+    29,
+    33,
+    33,
+    33,
+    33,
+    33,
+    33,
+    29,
+    25,
+    17,
+    17,
+    22,
+    1,
+    5,
+    3,
+    5,
+    1,
+    0,
+    0
+   ],
+   "title": "敌船·小型单桅快船",
+   "anchor": [
+    24.0,
+    24.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 4,
+   "hull_length_voxels": 28,
+   "beam_voxels": 11,
+   "mast_count": 1,
+   "content_bbox": {
+    "x": [
+     8,
+     41
+    ],
+    "y": [
+     14,
+     34
+    ],
+    "z": [
+     0,
+     29
+    ]
+   },
+   "foam": "ship_enemy_sloop_foam.png",
+   "shadow": "ship_enemy_sloop_shadow.png",
+   "voxels": "ship_enemy_sloop_voxels.npy",
+   "sail_style": "plain",
+   "preview": "ships/preview/ship_enemy_sloop_angles.png"
+  },
+  "ship_enemy_brig": {
+   "name": "ship_enemy_brig",
+   "slice_w": 64,
+   "slice_h": 64,
+   "layers": 40,
+   "strip": "ship_enemy_brig_strip.png",
+   "strip_size": [
+    2560,
+    64
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_enemy_brig_slices/",
+   "voxels_per_layer": [
+    422,
+    422,
+    422,
+    422,
+    422,
+    422,
+    172,
+    113,
+    102,
+    21,
+    2,
+    50,
+    36,
+    38,
+    62,
+    68,
+    72,
+    72,
+    70,
+    68,
+    54,
+    48,
+    43,
+    39,
+    39,
+    43,
+    40,
+    50,
+    50,
+    40,
+    47,
+    24,
+    14,
+    20,
+    6,
+    6,
+    6,
+    1,
+    0,
+    0
+   ],
+   "title": "敌船·中型双桅船",
+   "anchor": [
+    32.0,
+    32.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 5,
+   "hull_length_voxels": 38,
+   "beam_voxels": 14,
+   "mast_count": 2,
+   "content_bbox": {
+    "x": [
+     11,
+     55
+    ],
+    "y": [
+     20,
+     44
+    ],
+    "z": [
+     0,
+     37
+    ]
+   },
+   "foam": "ship_enemy_brig_foam.png",
+   "shadow": "ship_enemy_brig_shadow.png",
+   "voxels": "ship_enemy_brig_voxels.npy",
+   "sail_style": "cross",
+   "preview": "ships/preview/ship_enemy_brig_angles.png"
+  },
+  "ship_enemy_warship": {
+   "name": "ship_enemy_warship",
+   "slice_w": 80,
+   "slice_h": 80,
+   "layers": 52,
+   "strip": "ship_enemy_warship_strip.png",
+   "strip_size": [
+    4160,
+    80
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_enemy_warship_slices/",
+   "voxels_per_layer": [
+    880,
+    880,
+    880,
+    880,
+    880,
+    880,
+    880,
+    880,
+    336,
+    261,
+    232,
+    35,
+    3,
+    3,
+    57,
+    80,
+    73,
+    101,
+    121,
+    133,
+    141,
+    141,
+    135,
+    131,
+    111,
+    97,
+    98,
+    89,
+    64,
+    65,
+    82,
+    86,
+    81,
+    79,
+    85,
+    79,
+    78,
+    53,
+    60,
+    38,
+    36,
+    31,
+    30,
+    19,
+    32,
+    8,
+    6,
+    6,
+    8,
+    1,
+    0,
+    0
+   ],
+   "title": "敌船·大型三桅黑帆海盗船",
+   "anchor": [
+    40.0,
+    40.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 7,
+   "hull_length_voxels": 56,
+   "beam_voxels": 20,
+   "mast_count": 3,
+   "content_bbox": {
+    "x": [
+     8,
+     73
+    ],
+    "y": [
+     24,
+     56
+    ],
+    "z": [
+     0,
+     49
+    ]
+   },
+   "foam": "ship_enemy_warship_foam.png",
+   "shadow": "ship_enemy_warship_shadow.png",
+   "voxels": "ship_enemy_warship_voxels.npy",
+   "sail_style": "black",
+   "preview": "ships/preview/ship_enemy_warship_angles.png"
+  }
+ },
+ "sea": {
+  "day": "sea/sea_day_480x360.png",
+  "night": "sea/sea_night_480x360.png",
+  "depth": "sea/sea_depth_480x360.png",
+  "tiles": [
+   "sea/sea_shallow_tile_128.png",
+   "sea/sea_deep_tile_128.png"
+  ],
+  "reefs": [
+   "sea/reef_1.png",
+   "sea/reef_2.png",
+   "sea/reef_3.png"
+  ],
+  "note": "示例海面为整屏烘焙图；运行时建议用 shader/噪声按深度场混合，见 docs/art-spec.md"
+ },
+ "fx": {
+  "fx_muzzle_flash": {
+   "file": "fx/fx_muzzle_flash.png",
+   "frames": 4,
+   "frame_w": 16,
+   "frame_h": 12,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "炮口火光，向右喷射，锚点在左侧炮口"
+  },
+  "fx_cannon_smoke": {
+   "file": "fx/fx_cannon_smoke.png",
+   "frames": 6,
+   "frame_w": 32,
+   "frame_h": 32,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "炮烟，从左向右扩散"
+  },
+  "fx_explosion": {
+   "file": "fx/fx_explosion.png",
+   "frames": 8,
+   "frame_w": 48,
+   "frame_h": 48,
+   "layout": "horizontal",
+   "fps": 10,
+   "note": "爆炸：火球到黑烟"
+  },
+  "fx_fire": {
+   "file": "fx/fx_fire.png",
+   "frames": 4,
+   "frame_w": 16,
+   "frame_h": 20,
+   "layout": "horizontal",
+   "fps": 8,
+   "note": "船上火焰循环"
+  },
+  "fx_splash": {
+   "file": "fx/fx_splash.png",
+   "frames": 5,
+   "frame_w": 24,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 10,
+   "note": "炮弹落水水花"
+  },
+  "fx_lightning": {
+   "file": "fx/fx_lightning.png",
+   "frames": 3,
+   "frame_w": 48,
+   "frame_h": 96,
+   "layout": "horizontal",
+   "fps": 6,
+   "note": "闪电，第3帧为余辉"
+  },
+  "fx_wake": {
+   "file": "fx/fx_wake.png",
+   "frames": 3,
+   "frame_w": 48,
+   "frame_h": 64,
+   "layout": "horizontal",
+   "fps": 8,
+   "note": "船尾尾迹，船尾在顶部中央，向画面下方延伸（需随航向旋转 180° 对齐）"
+  },
+  "fx_wave_crest": {
+   "file": "fx/fx_wave_crest.png",
+   "frames": 4,
+   "frame_w": 32,
+   "frame_h": 12,
+   "layout": "horizontal",
+   "fps": 6,
+   "note": "浪峰白沫循环"
+  },
+  "fx_rain_tile": {
+   "file": "fx/fx_rain_tile_64.png",
+   "frames": 1,
+   "frame_w": 64,
+   "frame_h": 64,
+   "note": "可平铺雨丝，运行时滚动"
+  }
+ },
+ "ui": {
+  "hud_health_bar": {
+   "file": "ui/hud_health_bar.png",
+   "size": [
+    159,
+    18
+   ]
+  },
+  "hud_health_bar_66": {
+   "file": "ui/hud_health_bar_66.png",
+   "size": [
+    159,
+    18
+   ]
+  },
+  "hud_health_bar_33": {
+   "file": "ui/hud_health_bar_33.png",
+   "size": [
+    159,
+    18
+   ]
+  },
+  "hud_portrait": {
+   "file": "ui/hud_portrait.png",
+   "size": [
+    28,
+    28
+   ]
+  },
+  "hud_compass": {
+   "file": "ui/hud_compass.png",
+   "size": [
+    48,
+    48
+   ],
+   "note": "整图含指针（指北）；运行时如需指针随航向转动，可只旋转指针层"
+  },
+  "hud_crosshair": {
+   "file": "ui/hud_crosshair.png",
+   "size": [
+    17,
+    17
+   ]
+  },
+  "hud_aim_line": {
+   "file": "ui/hud_aim_line.png",
+   "size": [
+    32,
+    3
+   ]
+  },
+  "hud_minimap_button": {
+   "file": "ui/hud_minimap_button.png",
+   "size": [
+    26,
+    26
+   ]
+  },
+  "hud_enemy_health": {
+   "file": "ui/hud_enemy_health.png",
+   "size": [
+    22,
+    5
+   ]
+  },
+  "hud_skull_marker": {
+   "file": "ui/hud_skull_marker.png",
+   "size": [
+    11,
+    12
+   ]
+  }
+ },
+ "preview": {
+  "overview": "preview/overview.png",
+  "mock": "preview/overview_mock_480x360.png",
+  "mock_2x": "preview/overview_mock_960x720.png",
+  "night": "preview/overview_night_480x360.png",
+  "wave_ref": "preview/wave_ref.png"
+ },
+ "islands": {
+  "island_sandbar": {
+   "name": "island_sandbar",
+   "slice_w": 48,
+   "slice_h": 48,
+   "layers": 6,
+   "strip": "island_sandbar_strip.png",
+   "strip_size": [
+    288,
+    48
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_sandbar_slices/",
+   "voxels_per_layer": [
+    807,
+    652,
+    303,
+    58,
+    0,
+    0
+   ],
+   "anchor": [
+    24.0,
+    24.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_sandbar_voxels.npy",
+   "note": "小沙洲：低矮沙滩，无植被",
+   "dir": "islands/",
+   "shore_foam": "island_sandbar_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "island_palm": {
+   "name": "island_palm",
+   "slice_w": 80,
+   "slice_h": 80,
+   "layers": 30,
+   "strip": "island_palm_strip.png",
+   "strip_size": [
+    2400,
+    80
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_palm_slices/",
+   "voxels_per_layer": [
+    635,
+    927,
+    69,
+    116,
+    187,
+    293,
+    274,
+    64,
+    67,
+    22,
+    6,
+    6,
+    6,
+    6,
+    7,
+    20,
+    40,
+    34,
+    44,
+    53,
+    17,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "anchor": [
+    40.0,
+    40.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_palm_voxels.npy",
+   "note": "中岛：沙滩 + 草地 + 棕榈树 + 岩石",
+   "dir": "islands/",
+   "shore_foam": "island_palm_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "island_rock": {
+   "name": "island_rock",
+   "slice_w": 64,
+   "slice_h": 64,
+   "layers": 22,
+   "strip": "island_rock_strip.png",
+   "strip_size": [
+    1408,
+    64
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_rock_slices/",
+   "voxels_per_layer": [
+    1413,
+    1340,
+    1322,
+    1172,
+    1115,
+    973,
+    841,
+    713,
+    540,
+    392,
+    254,
+    135,
+    52,
+    29,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "anchor": [
+    32.0,
+    32.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_rock_voxels.npy",
+   "note": "岩石岛：灰色礁岩，少量苔藓",
+   "dir": "islands/",
+   "shore_foam": "island_rock_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "island_wreck": {
+   "name": "island_wreck",
+   "slice_w": 56,
+   "slice_h": 40,
+   "layers": 12,
+   "strip": "island_wreck_strip.png",
+   "strip_size": [
+    672,
+    40
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "island_wreck_slices/",
+   "voxels_per_layer": [
+    450,
+    450,
+    196,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    14,
+    2,
+    2
+   ],
+   "anchor": [
+    28.0,
+    20.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "island_wreck_voxels.npy",
+   "note": "半沉船残骸（浅海中露出）",
+   "dir": "islands/",
+   "shore_foam": "island_wreck_shore_foam.png",
+   "shore_foam_note": "沙滩→浅海过渡与泡沫环，与切片同尺寸同锚点，画在第 0 层之下"
+  },
+  "prop_palm": {
+   "name": "prop_palm",
+   "slice_w": 20,
+   "slice_h": 20,
+   "layers": 18,
+   "strip": "prop_palm_strip.png",
+   "strip_size": [
+    360,
+    20
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_palm_slices/",
+   "voxels_per_layer": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    4,
+    14,
+    31,
+    18,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "anchor": [
+    10.0,
+    10.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_palm_voxels.npy",
+   "note": "单独棕榈树",
+   "dir": "islands/"
+  },
+  "prop_rock": {
+   "name": "prop_rock",
+   "slice_w": 10,
+   "slice_h": 10,
+   "layers": 5,
+   "strip": "prop_rock_strip.png",
+   "strip_size": [
+    50,
+    10
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_rock_slices/",
+   "voxels_per_layer": [
+    32,
+    20,
+    14,
+    11,
+    0
+   ],
+   "anchor": [
+    5.0,
+    5.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_rock_voxels.npy",
+   "note": "单独岩石",
+   "dir": "islands/"
+  },
+  "prop_crate": {
+   "name": "prop_crate",
+   "slice_w": 8,
+   "slice_h": 8,
+   "layers": 6,
+   "strip": "prop_crate_strip.png",
+   "strip_size": [
+    48,
+    8
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_crate_slices/",
+   "voxels_per_layer": [
+    36,
+    36,
+    36,
+    36,
+    36,
+    0
+   ],
+   "anchor": [
+    4.0,
+    4.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_crate_voxels.npy",
+   "note": "木箱",
+   "dir": "islands/"
+  },
+  "prop_barrel": {
+   "name": "prop_barrel",
+   "slice_w": 8,
+   "slice_h": 8,
+   "layers": 8,
+   "strip": "prop_barrel_strip.png",
+   "strip_size": [
+    64,
+    8
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_barrel_slices/",
+   "voxels_per_layer": [
+    24,
+    32,
+    32,
+    32,
+    32,
+    32,
+    24,
+    0
+   ],
+   "anchor": [
+    4.0,
+    4.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_barrel_voxels.npy",
+   "note": "木桶",
+   "dir": "islands/"
+  },
+  "prop_bush": {
+   "name": "prop_bush",
+   "slice_w": 10,
+   "slice_h": 10,
+   "layers": 6,
+   "strip": "prop_bush_strip.png",
+   "strip_size": [
+    60,
+    10
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "prop_bush_slices/",
+   "voxels_per_layer": [
+    52,
+    41,
+    32,
+    25,
+    16,
+    0
+   ],
+   "anchor": [
+    5.0,
+    5.0
+   ],
+   "waterline_layer": 0,
+   "voxels": "prop_bush_voxels.npy",
+   "note": "灌木",
+   "dir": "islands/"
+  }
+ },
+ "harpoon": {
+  "harpoon_head": {
+   "file": "harpoon/harpoon_head.png",
+   "size": [
+    12,
+    7
+   ],
+   "anchor": [
+    6.0,
+    3.5
+   ],
+   "direction": "指向右（+x），0°=右，逆时针为正",
+   "note": "鱼叉头"
+  },
+  "harpoon_head_angles": {
+   "file": "harpoon/harpoon_head_angles.png",
+   "frames": 16,
+   "frame_w": 16,
+   "frame_h": 16,
+   "layout": "horizontal",
+   "angle_step_deg": 22.5,
+   "note": "16 个方向预渲染，第 i 帧角度 = i×22.5°"
+  },
+  "chain_links": {
+   "file": "harpoon/chain_links.png",
+   "cell": [
+    8,
+    5
+   ],
+   "rows": [
+    "normal",
+    "slack",
+    "taut"
+   ],
+   "cols": [
+    "flat（横向，看到环面）",
+    "edge（纵向，看到环边）"
+   ],
+   "note": "单节链环；行距 5，列位置 x=0 与 x=9"
+  },
+  "chain_strip_normal": {
+   "file": "harpoon/chain_strip_normal.png",
+   "size": [
+    32,
+    5
+   ],
+   "tile_period": 8,
+   "note": "锁链平铺条，沿 +x 无缝重复，周期 8 逻辑像素；普通"
+  },
+  "chain_strip_slack": {
+   "file": "harpoon/chain_strip_slack.png",
+   "size": [
+    32,
+    5
+   ],
+   "tile_period": 8,
+   "note": "锁链平铺条，沿 +x 无缝重复，周期 8 逻辑像素；松弛：偏暗灰蓝 #94a3b8，允许弯曲下垂"
+  },
+  "chain_strip_taut": {
+   "file": "harpoon/chain_strip_taut.png",
+   "size": [
+    32,
+    5
+   ],
+   "tile_period": 8,
+   "note": "锁链平铺条，沿 +x 无缝重复，周期 8 逻辑像素；张紧：拉直、偏亮金黄 #ffd166"
+  },
+  "harpoon_launcher": {
+   "file": "harpoon/harpoon_launcher.png",
+   "frames": 2,
+   "frame_w": 18,
+   "frame_h": 11,
+   "layout": "horizontal",
+   "frames_note": [
+    "loaded 已装填",
+    "empty 已发射"
+   ],
+   "anchor": [
+    9,
+    5.5
+   ],
+   "note": "船上鱼叉发射器，指向右，画在甲板层之上"
+  },
+  "fx_harpoon_hit": {
+   "file": "harpoon/fx_harpoon_hit.png",
+   "frames": 5,
+   "frame_w": 24,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 14,
+   "note": "鱼叉命中/钩住：火花 + 木屑，5 帧"
+  },
+  "fx_harpoon_pull_splash": {
+   "file": "harpoon/fx_harpoon_pull_splash.png",
+   "frames": 6,
+   "frame_w": 32,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "拉扯时的水花，6 帧"
+  },
+  "fx_harpoon_launch": {
+   "file": "harpoon/fx_harpoon_launch.png",
+   "frames": 3,
+   "frame_w": 16,
+   "frame_h": 16,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "发射瞬间的小水花/烟，3 帧"
+  }
+ },
+ "fx_extra": {
+  "fx_splash_big": {
+   "file": "fx/fx_splash_big.png",
+   "frames": 6,
+   "frame_w": 40,
+   "frame_h": 40,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "C-05 炮弹被浪吞没的大水花：6 帧，40×40，大水柱 + 泡沫圈 + 深蓝描边，约 0.5 s"
+  },
+  "fx_hit_hull": {
+   "file": "fx/fx_hit_hull.png",
+   "frames": 5,
+   "frame_w": 24,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 14,
+   "note": "C-06 命中船体：火花 + 木屑，5 帧"
+  },
+  "fx_cannonball": {
+   "file": "fx/fx_cannonball.png",
+   "size": [
+    5,
+    5
+   ],
+   "anchor": [
+    2.5,
+    2.5
+   ],
+   "note": "C-01 炮弹"
+  }
+ },
+ "ui_extra": {
+  "hud_aim_blocked_line": {
+   "file": "ui/hud_aim_blocked_line.png",
+   "size": [
+    32,
+    3
+   ],
+   "note": "F-07 瞄准线被浪阻挡：蓝白虚线，沿瞄准方向平铺"
+  },
+  "hud_aim_blocked_icon": {
+   "file": "ui/hud_aim_blocked_icon.png",
+   "size": [
+    11,
+    9
+   ],
+   "note": "F-07 阻挡点的小浪花图标"
+  },
+  "hud_reload_Q_ready": {
+   "file": "ui/hud_reload_Q_ready.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 左舷装填指示：完成"
+  },
+  "hud_reload_Q_loading": {
+   "file": "ui/hud_reload_Q_loading.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 左舷装填指示：装填中（示例 50%）"
+  },
+  "hud_reload_E_ready": {
+   "file": "ui/hud_reload_E_ready.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 右舷装填指示：完成"
+  },
+  "hud_reload_E_loading": {
+   "file": "ui/hud_reload_E_loading.png",
+   "size": [
+    22,
+    12
+   ],
+   "note": "F-08 右舷装填指示：装填中（示例 50%）"
+  },
+  "hud_harpoon_ready": {
+   "file": "ui/hud_harpoon_ready.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：就绪"
+  },
+  "hud_harpoon_cooldown": {
+   "file": "ui/hud_harpoon_cooldown.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：冷却"
+  },
+  "hud_harpoon_hooked_slack": {
+   "file": "ui/hud_harpoon_hooked_slack.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：已钩住·松弛"
+  },
+  "hud_harpoon_hooked_taut": {
+   "file": "ui/hud_harpoon_hooked_taut.png",
+   "size": [
+    26,
+    26
+   ],
+   "note": "F-09 鱼叉状态：已钩住·张紧"
+  },
+  "hud_wind_arrow": {
+   "file": "ui/hud_wind_arrow.png",
+   "size": [
+    9,
+    9
+   ],
+   "note": "F-04 风向箭头，绕罗盘中心旋转"
+  }
+ },
+ "waves": {
+  "generator": "tools/waves_vis.py（参考实现，开发可按 art-spec 浪墙章节在 shader/程序中复现）",
+  "light_dir": [
+   -0.6,
+   -0.8
+  ],
+  "default_direction_deg": -53,
+  "reference": "preview/wave_ref.png",
+  "weather": {
+   "sunny": {
+    "file": "sea/waves_sunny_480x360.png",
+    "bright": 40,
+    "dark": -35,
+    "wavelength_logical": 72,
+    "foam_threshold": 0.7,
+    "shadow_strength": 0.55,
+    "foam_fraction": 0.002
+   },
+   "rain": {
+    "file": "sea/waves_rain_480x360.png",
+    "bright": 34,
+    "dark": -30,
+    "wavelength_logical": 58,
+    "foam_threshold": 0.62,
+    "shadow_strength": 0.6,
+    "foam_fraction": 0.0046
+   },
+   "storm": {
+    "file": "sea/waves_storm_480x360.png",
+    "bright": 46,
+    "dark": -40,
+    "wavelength_logical": 50,
+    "foam_threshold": 0.56,
+    "shadow_strength": 0.7,
+    "foam_fraction": 0.0066
+   }
+  },
+  "rules": "起伏靠 N·L 明暗；白沫只在浪脊细线；背光侧阴影带；泡沫面积 ≤ 8%",
+  "height_sample": "sea/waves_height_sunny_480x360.png"
+ },
+ "vox3d": {
+  "format": "MagicaVoxel .vox VOX 150（SIZE/XYZI/RGBA），顶点色，无贴图",
+  "axes_vox": "MagicaVoxel：X = 船长方向（+X 船头），Y = 船宽方向（+Y 右舷），Z 向上",
+  "axes_three": "Three.js（Y 向上）：three.x = vox.x，three.y = vox.z，three.z = vox.y。这样 +X 为船头，与旧约定 0° = 船头朝右一致；绕 three.y 轴旋转时注意正方向与屏幕方向相反（three 中绕 Y 逆时针为正，从上方看）。",
+  "units": {
+   "voxel_to_logical": 0.8,
+   "logical_to_world": 2,
+   "voxel_to_world": 1.6,
+   "world_to_three": 0.1,
+   "voxel_to_three": 0.16000000000000003,
+   "note": "1 体素 = 0.8 逻辑像素 = 1.6 世界像素 = 0.16 Three 单位（按附录 D 的 1/10 换算；若开发另定换算，以 balance.md 为准）"
+  },
+  "origin": "船只原点 = 水线平面上船体的中心；metadata 中 origin_vox 为原点在 .vox 坐标中的位置（体素单位，格点坐标）",
+  "waterline": "船只 z = 3 为水线层（z = 0..2 为吃水）",
+  "ships": {
+   "ship_player": {
+    "file": "vox/ships/ship_player.vox",
+    "size_xyz": [
+     84,
+     31,
+     66
+    ],
+    "voxels": 17908,
+    "title": "玩家船·三桅瑙船",
+    "origin_vox": [
+     36.5,
+     15.5,
+     3.0
+    ],
+    "waterline_z": 3,
+    "hull_length_vox": 67,
+    "hull_beam_vox": 23,
+    "hull_length_world": 107.2,
+    "hull_beam_world": 36.8,
+    "height_above_water_vox": 63,
+    "forward": "+X",
+    "sails": "white_red_edge",
+    "flag": "red",
+    "previews": [
+     "preview/vox_ship_player_views.png"
+    ],
+    "hull_bounds_vox": {
+     "min": [
+      3,
+      4
+     ],
+     "max_exclusive": [
+      70,
+      27
+     ]
+    },
+    "rig": "三桅：前桅、主桅各两层横帆；后桅一面三角斜帆（lateen）；两层船尾楼",
+    "mast_count": 3,
+    "stern_castle_tiers": 2,
+    "gun_rows": 1,
+    "lanterns_vox": [
+     [
+      1,
+      8,
+      21
+     ],
+     [
+      1,
+      22,
+      21
+     ]
+    ],
+    "previous_r5": {
+     "size_xyz": [
+      84,
+      30,
+      63
+     ],
+     "origin_vox": [
+      36.5,
+      15.5,
+      3.0
+     ]
+    },
+    "origin_changed_since_r5": false,
+    "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
+   },
+   "ship_enemy_sloop": {
+    "file": "vox/ships/ship_enemy_sloop.vox",
+    "size_xyz": [
+     59,
+     21,
+     43
+    ],
+    "voxels": 3375,
+    "title": "敌船·单桅快船",
+    "origin_vox": [
+     25.5,
+     8.5,
+     3.0
+    ],
+    "waterline_z": 3,
+    "hull_length_vox": 45,
+    "hull_beam_vox": 13,
+    "hull_length_world": 72.0,
+    "hull_beam_world": 20.8,
+    "height_above_water_vox": 40,
+    "forward": "+X",
+    "sails": "white_red_edge",
+    "flag": "yellow",
+    "previews": [
+     "preview/vox_ship_enemy_sloop_views.png"
+    ],
+    "hull_bounds_vox": {
+     "min": [
+      3,
+      2
+     ],
+     "max_exclusive": [
+      48,
+      15
+     ]
+    },
+    "rig": "单桅：一面大纵帆；低干舷、细长船身，无船尾楼",
+    "mast_count": 1,
+    "stern_castle_tiers": 0,
+    "gun_rows": 1,
+    "lanterns_vox": [
+     [
+      1,
+      6,
+      9
+     ],
+     [
+      1,
+      10,
+      9
+     ]
+    ],
+    "previous_r5": {
+     "size_xyz": [
+      59,
+      20,
+      43
+     ],
+     "origin_vox": [
+      25.5,
+      12.5,
+      3.0
+     ]
+    },
+    "origin_changed_since_r5": true,
+    "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
+   },
+   "ship_enemy_brig": {
+    "file": "vox/ships/ship_enemy_brig.vox",
+    "size_xyz": [
+     72,
+     27,
+     53
+    ],
+    "voxels": 8378,
+    "title": "敌船·双桅布里甘廷",
+    "origin_vox": [
+     31.0,
+     12.5,
+     3.0
+    ],
+    "waterline_z": 3,
+    "hull_length_vox": 56,
+    "hull_beam_vox": 17,
+    "hull_length_world": 89.6,
+    "hull_beam_world": 27.2,
+    "height_above_water_vox": 50,
+    "forward": "+X",
+    "sails": "white_blue_edge",
+    "flag": "blue",
+    "previews": [
+     "preview/vox_ship_enemy_brig_views.png"
+    ],
+    "hull_bounds_vox": {
+     "min": [
+      3,
+      4
+     ],
+     "max_exclusive": [
+      59,
+      21
+     ]
+    },
+    "rig": "双桅：前桅两层横帆，主桅一面大纵帆；单层低船尾楼",
+    "mast_count": 2,
+    "stern_castle_tiers": 1,
+    "gun_rows": 1,
+    "lanterns_vox": [
+     [
+      1,
+      8,
+      14
+     ],
+     [
+      1,
+      16,
+      14
+     ]
+    ],
+    "previous_r5": {
+     "size_xyz": [
+      72,
+      25,
+      53
+     ],
+     "origin_vox": [
+      31.0,
+      13.5,
+      3.0
+     ]
+    },
+    "origin_changed_since_r5": true,
+    "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
+   },
+   "ship_enemy_warship": {
+    "file": "vox/ships/ship_enemy_warship.vox",
+    "size_xyz": [
+     99,
+     37,
+     77
+    ],
+    "voxels": 36014,
+    "title": "敌船·三桅黑帆战舰",
+    "origin_vox": [
+     42.5,
+     18.5,
+     3.0
+    ],
+    "waterline_z": 3,
+    "hull_length_vox": 80,
+    "hull_beam_vox": 29,
+    "hull_length_world": 128.0,
+    "hull_beam_world": 46.4,
+    "height_above_water_vox": 74,
+    "forward": "+X",
+    "sails": "black",
+    "flag": "black_red",
+    "previews": [
+     "preview/vox_ship_enemy_warship_views.png"
+    ],
+    "hull_bounds_vox": {
+     "min": [
+      3,
+      4
+     ],
+     "max_exclusive": [
+      83,
+      33
+     ]
+    },
+    "rig": "三桅黑帆：前桅、主桅各两层横帆，后桅纵帆；双排炮门；三层高船尾楼",
+    "mast_count": 3,
+    "stern_castle_tiers": 3,
+    "gun_rows": 2,
+    "lanterns_vox": [
+     [
+      1,
+      8,
+      29
+     ],
+     [
+      1,
+      28,
+      29
+     ],
+     [
+      2,
+      18,
+      30
+     ]
+    ],
+    "previous_r5": {
+     "size_xyz": [
+      99,
+      35,
+      74
+     ],
+     "origin_vox": [
+      42.5,
+      18.5,
+      3.0
+     ]
+    },
+    "origin_changed_since_r5": false,
+    "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
+   }
+  },
+  "seabed": {
+   "seabed_sand_tile": {
+    "file": "vox/seabed/seabed_sand_tile.vox",
+    "size_xyz": [
+     32,
+     32,
+     4
+    ],
+    "voxels": 2316,
+    "note": "沙地块 32×32，可拼接",
+    "origin_vox": [
+     16.0,
+     16.0,
+     0
+    ]
+   },
+   "coral_branch": {
+    "file": "vox/seabed/coral_branch.vox",
+    "size_xyz": [
+     18,
+     18,
+     18
+    ],
+    "voxels": 228,
+    "note": "鹿角珊瑚（橙）",
+    "origin_vox": [
+     9.0,
+     9.0,
+     0
+    ]
+   },
+   "coral_brain": {
+    "file": "vox/seabed/coral_brain.vox",
+    "size_xyz": [
+     16,
+     16,
+     10
+    ],
+    "voxels": 556,
+    "note": "脑珊瑚（青绿）",
+    "origin_vox": [
+     8.0,
+     8.0,
+     0
+    ]
+   },
+   "coral_fan": {
+    "file": "vox/seabed/coral_fan.vox",
+    "size_xyz": [
+     18,
+     6,
+     18
+    ],
+    "voxels": 191,
+    "note": "扇形珊瑚（紫）",
+    "origin_vox": [
+     9.0,
+     3.0,
+     0
+    ]
+   },
+   "seabed_rock": {
+    "file": "vox/seabed/seabed_rock.vox",
+    "size_xyz": [
+     16,
+     16,
+     9
+    ],
+    "voxels": 910,
+    "note": "海底岩石",
+    "origin_vox": [
+     8.0,
+     8.0,
+     0
+    ]
+   },
+   "seabed_rock_small": {
+    "file": "vox/seabed/seabed_rock_small.vox",
+    "size_xyz": [
+     10,
+     10,
+     6
+    ],
+    "voxels": 199,
+    "note": "小岩石",
+    "origin_vox": [
+     5.0,
+     5.0,
+     0
+    ]
+   },
+   "ray_frame0": {
+    "file": "vox/seabed/ray_frame0.vox",
+    "size_xyz": [
+     26,
+     30,
+     12
+    ],
+    "voxels": 492,
+    "note": "鳐鱼 翅平",
+    "origin_vox": [
+     13.0,
+     15.0,
+     0
+    ]
+   },
+   "ray_frame1": {
+    "file": "vox/seabed/ray_frame1.vox",
+    "size_xyz": [
+     26,
+     30,
+     12
+    ],
+    "voxels": 490,
+    "note": "鳐鱼 翅上扬",
+    "origin_vox": [
+     13.0,
+     15.0,
+     0
+    ]
+   },
+   "ray_frame2": {
+    "file": "vox/seabed/ray_frame2.vox",
+    "size_xyz": [
+     26,
+     30,
+     12
+    ],
+    "voxels": 490,
+    "note": "鳐鱼 翅下压",
+    "origin_vox": [
+     13.0,
+     15.0,
+     0
+    ]
+   }
+  },
+  "particles": {
+   "particle_cannonball": {
+    "file": "vox/particles/particle_cannonball.vox",
+    "size_xyz": [
+     3,
+     3,
+     3
+    ],
+    "voxels": 20,
+    "note": "炮弹：3×3×3 黑色小球",
+    "origin_vox": [
+     1.5,
+     1.5,
+     1.5
+    ]
+   },
+   "particle_smoke_0": {
+    "file": "vox/particles/particle_smoke_0.vox",
+    "size_xyz": [
+     4,
+     4,
+     4
+    ],
+    "voxels": 30,
+    "note": "炮烟 初生：亮白",
+    "origin_vox": [
+     2.0,
+     2.0,
+     2.0
+    ]
+   },
+   "particle_smoke_1": {
+    "file": "vox/particles/particle_smoke_1.vox",
+    "size_xyz": [
+     5,
+     5,
+     5
+    ],
+    "voxels": 51,
+    "note": "炮烟 中期",
+    "origin_vox": [
+     2.5,
+     2.5,
+     2.5
+    ]
+   },
+   "particle_smoke_2": {
+    "file": "vox/particles/particle_smoke_2.vox",
+    "size_xyz": [
+     6,
+     6,
+     6
+    ],
+    "voxels": 123,
+    "note": "炮烟 后期：灰",
+    "origin_vox": [
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
+   "particle_smoke_3": {
+    "file": "vox/particles/particle_smoke_3.vox",
+    "size_xyz": [
+     6,
+     6,
+     6
+    ],
+    "voxels": 124,
+    "note": "炮烟 消散：深灰",
+    "origin_vox": [
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
+   "particle_splash_0": {
+    "file": "vox/particles/particle_splash_0.vox",
+    "size_xyz": [
+     2,
+     2,
+     2
+    ],
+    "voxels": 6,
+    "note": "水花 初生",
+    "origin_vox": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "particle_splash_1": {
+    "file": "vox/particles/particle_splash_1.vox",
+    "size_xyz": [
+     3,
+     3,
+     3
+    ],
+    "voxels": 16,
+    "note": "水花 中期",
+    "origin_vox": [
+     1.5,
+     1.5,
+     1.5
+    ]
+   },
+   "particle_splash_2": {
+    "file": "vox/particles/particle_splash_2.vox",
+    "size_xyz": [
+     2,
+     2,
+     2
+    ],
+    "voxels": 7,
+    "note": "水花 落下：偏青",
+    "origin_vox": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "particle_explosion_0": {
+    "file": "vox/particles/particle_explosion_0.vox",
+    "size_xyz": [
+     4,
+     4,
+     4
+    ],
+    "voxels": 30,
+    "note": "爆炸 核心：白黄",
+    "origin_vox": [
+     2.0,
+     2.0,
+     2.0
+    ]
+   },
+   "particle_explosion_1": {
+    "file": "vox/particles/particle_explosion_1.vox",
+    "size_xyz": [
+     5,
+     5,
+     5
+    ],
+    "voxels": 51,
+    "note": "爆炸 黄",
+    "origin_vox": [
+     2.5,
+     2.5,
+     2.5
+    ]
+   },
+   "particle_explosion_2": {
+    "file": "vox/particles/particle_explosion_2.vox",
+    "size_xyz": [
+     5,
+     5,
+     5
+    ],
+    "voxels": 56,
+    "note": "爆炸 橙",
+    "origin_vox": [
+     2.5,
+     2.5,
+     2.5
+    ]
+   },
+   "particle_explosion_3": {
+    "file": "vox/particles/particle_explosion_3.vox",
+    "size_xyz": [
+     4,
+     4,
+     4
+    ],
+    "voxels": 30,
+    "note": "爆炸 红",
+    "origin_vox": [
+     2.0,
+     2.0,
+     2.0
+    ]
+   },
+   "particle_explosion_4": {
+    "file": "vox/particles/particle_explosion_4.vox",
+    "size_xyz": [
+     5,
+     5,
+     5
+    ],
+    "voxels": 52,
+    "note": "爆炸 烟：深灰",
+    "origin_vox": [
+     2.5,
+     2.5,
+     2.5
+    ]
+   },
+   "particle_debris": {
+    "file": "vox/particles/particle_debris.vox",
+    "size_xyz": [
+     2,
+     2,
+     2
+    ],
+    "voxels": 6,
+    "note": "木屑",
+    "origin_vox": [
+     1.0,
+     1.0,
+     1.0
+    ]
+   }
+  },
+  "props": {
+   "chain_link": {
+    "file": "vox/props/chain_link.vox",
+    "size_xyz": [
+     4,
+     3,
+     1
+    ],
+    "voxels": 10,
+    "note": "锁链链节：深铁灰带高光的镂空环",
+    "origin_vox": [
+     2.0,
+     1.5,
+     0.5
+    ],
+    "origin_note": "链环几何中心",
+    "forward": "+X",
+    "plane": "链环位于 XY 平面，法线为 +Z",
+    "recommended_spacing_vox": 3,
+    "usage": "沿链方向对齐 +X；相邻链节绕局部 +X 交替旋转 90°；建议相邻中心间距 3 体素。",
+    "voxel_to_three": 0.16000000000000003
+   },
+   "harpoon_head": {
+    "file": "vox/props/harpoon_head.vox",
+    "size_xyz": [
+     13,
+     7,
+     3
+    ],
+    "voxels": 50,
+    "note": "鱼叉头：双倒钩钢刃、木杆绑绳及尾部接链环",
+    "origin_vox": [
+     0.0,
+     3.5,
+     1.5
+    ],
+    "origin_note": "尾端接链位置中心；叉尖朝 +X",
+    "forward": "+X",
+    "tip_vox": [
+     13.0,
+     3.5,
+     1.5
+    ],
+    "attachment_vox": [
+     1.5,
+     3.5,
+     1.5
+    ],
+    "usage": "+X 对齐飞行方向；尾端原点连接锁链末端；刃面位于 XY 平面。",
+    "voxel_to_three": 0.16000000000000003
+   }
+  },
+  "sea3d": {
+   "lut_width": 256,
+   "lut_axis": "u = 深度 0（最浅）→ 1（最深），采样 v = 0.5，线性过滤或最近邻均可",
+   "depth_mapping": "depth01 = clamp((海底深度 - 浅端深度) / (深端深度 - 浅端深度), 0, 1)，浅端/深端由开发按场景深度图标定",
+   "weather": {
+    "sunny": {
+     "lut": "sea3d/water_lut_sunny.png",
+     "lut16": "sea3d/water_lut_sunny_16.png",
+     "stops_json": "sea3d/water_lut_sunny.json",
+     "stops": [
+      {
+       "t": 0.0,
+       "hex": "#8fe3cf"
+      },
+      {
+       "t": 0.12,
+       "hex": "#5fd8cf"
+      },
+      {
+       "t": 0.25,
+       "hex": "#33c6cf"
+      },
+      {
+       "t": 0.4,
+       "hex": "#1fb0c8"
+      },
+      {
+       "t": 0.55,
+       "hex": "#1596c2"
+      },
+      {
+       "t": 0.7,
+       "hex": "#0d7cb8"
+      },
+      {
+       "t": 0.85,
+       "hex": "#0a62a6"
+      },
+      {
+       "t": 1.0,
+       "hex": "#064a8c"
+      }
+     ],
+     "foam": {
+      "foam": "#f2feff",
+      "foam_mid": "#c8f4f4",
+      "foam_edge": "#94e6ea"
+     },
+     "caustics": "sea3d/caustics_sunny.png",
+     "caustic_tint": "#bff6f2",
+     "caustic_seam": {
+      "seam_x": 13.117,
+      "inner_x": 9.275,
+      "seam_y": 10.973,
+      "inner_y": 9.338,
+      "ratio_x": 1.414,
+      "ratio_y": 1.175
+     }
+    },
+    "rain": {
+     "lut": "sea3d/water_lut_rain.png",
+     "lut16": "sea3d/water_lut_rain_16.png",
+     "stops_json": "sea3d/water_lut_rain.json",
+     "stops": [
+      {
+       "t": 0.0,
+       "hex": "#1f4a5c"
+      },
+      {
+       "t": 0.15,
+       "hex": "#1a3f55"
+      },
+      {
+       "t": 0.3,
+       "hex": "#16364f"
+      },
+      {
+       "t": 0.5,
+       "hex": "#112c47"
+      },
+      {
+       "t": 0.7,
+       "hex": "#0d233d"
+      },
+      {
+       "t": 0.85,
+       "hex": "#0a1b33"
+      },
+      {
+       "t": 1.0,
+       "hex": "#07132a"
+      }
+     ],
+     "foam": {
+      "foam": "#b8d2e2",
+      "foam_mid": "#7fa3bc",
+      "foam_edge": "#547a96"
+     },
+     "caustics": "sea3d/caustics_rain.png",
+     "caustic_tint": "#6f9cb4",
+     "caustic_seam": {
+      "seam_x": 11.449,
+      "inner_x": 9.252,
+      "seam_y": 12.75,
+      "inner_y": 9.229,
+      "ratio_x": 1.237,
+      "ratio_y": 1.382
+     }
+    },
+    "storm": {
+     "lut": "sea3d/water_lut_storm.png",
+     "lut16": "sea3d/water_lut_storm_16.png",
+     "stops_json": "sea3d/water_lut_storm.json",
+     "stops": [
+      {
+       "t": 0.0,
+       "hex": "#1b3f55"
+      },
+      {
+       "t": 0.15,
+       "hex": "#16344c"
+      },
+      {
+       "t": 0.3,
+       "hex": "#122b44"
+      },
+      {
+       "t": 0.5,
+       "hex": "#0e223b"
+      },
+      {
+       "t": 0.7,
+       "hex": "#0b1b32"
+      },
+      {
+       "t": 0.85,
+       "hex": "#081429"
+      },
+      {
+       "t": 1.0,
+       "hex": "#050d1f"
+      }
+     ],
+     "foam": {
+      "foam": "#c4dcea",
+      "foam_mid": "#86a8c2",
+      "foam_edge": "#567c9a"
+     },
+     "caustics": "sea3d/caustics_storm.png",
+     "caustic_tint": "#6a94b0",
+     "caustic_seam": {
+      "seam_x": 10.664,
+      "inner_x": 9.31,
+      "seam_y": 8.898,
+      "inner_y": 9.367,
+      "ratio_x": 1.145,
+      "ratio_y": 0.95
+     }
+    }
+   }
+  },
+  "roundtrip": "assets/vox/roundtrip_report.json（全部通过）",
+  "preview": [
+   "preview/vox_overview.png",
+   "preview/vox_ship_player_views.png",
+   "preview/vox_ship_enemy_sloop_views.png",
+   "preview/vox_ship_enemy_brig_views.png",
+   "preview/vox_ship_enemy_warship_views.png",
+   "preview/vox_compare_ship_player.png",
+   "preview/vox_compare_ship_enemy_sloop.png",
+   "preview/vox_compare_ship_enemy_brig.png",
+   "preview/vox_compare_ship_enemy_warship.png",
+   "preview/vox_topdown65_px3.png",
+   "preview/vox_topdown65_v2.png",
+   "preview/vox_props.png"
+  ],
+  "origin_note": "帆装 v2 改变了船只包围盒，部分 origin_vox 随之变化。船体本身、原点定义和水线 z=3 不变。加载时使用 origin_vox，不要使用包围盒中心。"
+ }
+}

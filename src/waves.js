@@ -199,6 +199,64 @@ export function sampleWaveAtWorld(wx, wz, t, iterations = 4, ampScale = 1.0, spe
   return evalGerstnerDisplaced(x0, z0, t, ampScale, speedScale);
 }
 
+// Lightweight surface sampling for decorative wakes; gameplay sampling is unchanged.
+let wakeCacheT = NaN, wakeCacheAmp = NaN, wakeCacheSpeed = NaN;
+const wakeParams = WAVE_LIST.map(() => ({ k: 0, dx: 0, dz: 0, amp: 0, qa: 0, phase: 0 }));
+const wakeSurface = { x: 0, y: 0, z: 0, gx: 0, gz: 0 };
+const wakeOut = { y: 0, gx: 0, gz: 0 };
+
+function evalWakeDisplacement(x, z) {
+  let dx = 0, dy = 0, dz = 0, gx = 0, gz = 0;
+  for (let i = 0; i < WAVE_LIST.length; i++) {
+    const w = WAVE_LIST[i], q = wakeParams[i];
+    let warp = 0, dw = 0;
+    if (w.warpAmp1 || w.warpAmp2) {
+      const perp = -q.dz * x + q.dx * z;
+      const a = perp * w.warpFreq1 + w.warpPhase1;
+      const b = perp * w.warpFreq2 + w.warpPhase2;
+      warp = w.warpAmp1 * Math.sin(a) + w.warpAmp2 * Math.sin(b);
+      dw = w.warpAmp1 * w.warpFreq1 * Math.cos(a) + w.warpAmp2 * w.warpFreq2 * Math.cos(b);
+    }
+    const theta = q.k * (q.dx * x + q.dz * z) + q.phase + warp;
+    const c = Math.cos(theta), sn = Math.sin(theta);
+    dx -= q.dx * q.qa * sn;
+    dz -= q.dz * q.qa * sn;
+    dy += q.amp * c;
+    const slope = -q.amp * sn;
+    gx += slope * (q.k * q.dx - q.dz * dw);
+    gz += slope * (q.k * q.dz + q.dx * dw);
+  }
+  wakeSurface.x = dx; wakeSurface.y = dy; wakeSurface.z = dz;
+  wakeSurface.gx = gx; wakeSurface.gz = gz;
+  return wakeSurface;
+}
+
+export function sampleWakeSurface(x, z, t, ampScale = 1, speedScale = 1) {
+  if (t !== wakeCacheT || ampScale !== wakeCacheAmp || speedScale !== wakeCacheSpeed) {
+    wakeCacheT=t; wakeCacheAmp=ampScale; wakeCacheSpeed=speedScale;
+    for (let i=0;i<WAVE_LIST.length;i++) {
+      const w=WAVE_LIST[i],q=wakeParams[i];
+      let amp=w.amp*ampScale,spd=w.speed*speedScale;
+      if(w.boatFeel){
+        amp=ampScale<=1 ? .8*ampScale :
+          ampScale<=1.28 ? .8+.3*(ampScale-1)/.28 :
+          1.1+.3*(ampScale-1.28)/.27;
+        spd=w.speed;
+      }
+      if(w.isSwell)spd=w.speed+(Math.min(speedScale,1.45)-1)/.45*2;
+      q.k=TWO_PI/w.wavelength;q.dx=w.dirX;q.dz=w.dirZ;
+      q.amp=amp;q.qa=w.steepness*amp;q.phase=w.phase-q.k*spd*t;
+    }
+  }
+  let a=evalWakeDisplacement(x,z);
+  let x0=x-a.x,z0=z-a.z;
+  a=evalWakeDisplacement(x0,z0);
+  x0=x-a.x;z0=z-a.z;
+  a=evalWakeDisplacement(x0,z0);
+  wakeOut.y=a.y;wakeOut.gx=a.gx;wakeOut.gz=a.gz;
+  return wakeOut;
+}
+
 export function getSeabedY(x, z) {
   const n1 = Math.sin(x * 0.035 + 0.4) * Math.cos(z * 0.032 - 0.5);
   const n2 = Math.sin((x * 0.068 - z * 0.052) + 1.2) * 0.5;

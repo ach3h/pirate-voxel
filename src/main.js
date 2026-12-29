@@ -1,5 +1,6 @@
 import { createWaterArt } from "./waterArt.js";
 import * as THREE from "three";
+import { createEnemyIndicators } from "./enemyIndicators.js";
 import { createSeabed } from "./seabed.js";
 import { createSea, runGpuJsWaveConsistencyTest } from "./sea.js";
 import { createVoxelShip } from "./ship.js";
@@ -68,10 +69,11 @@ const camState = {
   targetX: 0,
   targetZ: 0,
   pitchDeg: 65,
-  distance: 70,
+  distance: 58,
   fov: 35,
   followPlayer: true,
-  lookAheadFactor: 0.28,
+  lookAheadFactor: 0.70,
+  autoZoom: true,
 };
 
 let cameraWaveEnabled = true;
@@ -82,6 +84,138 @@ function setCameraWaveEnabled(enabled) {
   cameraWaveEnabled = Boolean(enabled);
   try { localStorage.setItem("pirate-voxel-camera-wave", cameraWaveEnabled ? "on" : "off"); } catch (_) {}
   if (typeof playerShip !== "undefined") updateCameraImmediate();
+}
+
+const CAMERA_CLOSE_SHARE = 0.235;
+const CAMERA_FAST_SHARE = 0.15;
+const framingSamples = new WeakMap();
+
+function effectiveFovDegrees() {
+  if (camera.aspect >= 1) return camState.fov;
+  const half = THREE.MathUtils.degToRad(camState.fov) * 0.5;
+  return Math.min(72, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) / Math.sqrt(Math.max(0.2, camera.aspect)))));
+}
+
+// Use neutral attitude so wave-induced pitch and roll do not make the camera pump.
+function shipScreenExtent(ship) {
+  const g = ship.hullMesh.geometry;
+  let points = framingSamples.get(g);
+  if (!points || points.children !== ship.hullMesh.children.length) {
+    const list = [];
+    for (const geo of [g, ...ship.hullMesh.children.map(c => c.geometry).filter(Boolean)]) {
+      const pos = geo.attributes.position;
+      if (!pos) continue;
+      const step = Math.max(1, Math.floor(pos.count / 1200));
+      for (let i = 0; i < pos.count; i += step) list.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      geo.computeBoundingBox();
+    }
+    // Cache extrema for each heading, including thin masts and bowsprits.
+    const selectedGeometries = [g, ...ship.hullMesh.children.map(c => c.geometry).filter(Boolean)];
+    list.length = 0;
+    const basePitch = Math.PI * 65 / 180;
+    for (const geo of selectedGeometries) {
+      const pos = geo.attributes.position;
+      if (!pos) continue;
+      const selected = new Set();
+      for (let angle = 0; angle < 64; angle++) {
+        const t = angle / 64 * Math.PI * 2;
+        const ax = Math.cos(t) * Math.sin(basePitch);
+        const az = Math.sin(t) * Math.sin(basePitch);
+        const ay = Math.cos(basePitch);
+        let max = -Infinity, min = Infinity, hiIndex = 0, loIndex = 0;
+        for (let i = 0; i < pos.count; i++) {
+          const val = ax * pos.getX(i) + ay * pos.getY(i) + az * pos.getZ(i);
+          if (val > max) { max = val; hiIndex = i; }
+          if (val < min) { min = val; loIndex = i; }
+        }
+        selected.add(hiIndex);
+        selected.add(loIndex);
+      }
+      for (const i of selected) list.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    }
+    points = { list, children: ship.hullMesh.children.length };
+    framingSamples.set(g, points);
+  }
+  const pitch = THREE.MathUtils.degToRad(camState.pitchDeg);
+  const sn = Math.sin(ship.heading), cs = Math.cos(ship.heading);
+  const cy = Math.cos(pitch), sy = Math.sin(pitch);
+  let lo = Infinity, hi = -Infinity;
+  const v = points.list;
+  for (let i = 0; i < v.length; i += 3) {
+    const up = v[i + 1] * cy - (-sn * v[i] + cs * v[i + 2]) * sy;
+    if (up < lo) lo = up;
+    if (up > hi) hi = up;
+  }
+  return hi > lo ? Math.max(2, hi - lo) : 10;
+}
+
+function cannonRange() {
+  const c = CANNON_CFG;
+  const t = (c.vVert + Math.sqrt(c.vVert * c.vVert + 2 * c.gravity * c.muzzleHeight)) / c.gravity;
+  return c.vHoriz * t;
+}
+
+function cannonRangeVisible(distance) {
+  const s = playerShip;
+  const range = cannonRange() + 2;
+  const pitch = THREE.MathUtils.degToRad(camState.pitchDeg);
+  const halfV = Math.tan(THREE.MathUtils.degToRad(effectiveFovDegrees()) * 0.5);
+  for (const side of [-1, 1]) {
+    const x = Math.cos(s.heading) * side * range;
+    const z = -Math.sin(s.heading) * side * range;
+    const up = -z * Math.sin(pitch);
+    const depth = distance + z * Math.cos(pitch);
+    if (depth <= 0 || Math.abs(up) / (depth * halfV) > 0.88 ||
+        Math.abs(x) / (depth * halfV * camera.aspect) > 0.88) return false;
+  }
+  return true;
+}
+
+function desiredCameraDistance() {
+  const s = playerShip;
+  const tanHalf = Math.tan(THREE.MathUtils.degToRad(effectiveFovDegrees()) * 0.5);
+  const close = shipScreenExtent(s) * 1.06 / (2 * tanHalf * CAMERA_CLOSE_SHARE);
+  if (cannonRangeVisible(close)) return close;
+  const q = THREE.MathUtils.clamp(Math.hypot(s.vx, s.vz) / Math.max(1, s.cfg?.vFull || 30), 0, 1);
+  const fast = close * CAMERA_CLOSE_SHARE / CAMERA_FAST_SHARE;
+  return THREE.MathUtils.lerp(close, fast, q * q * (3 - 2 * q));
+}
+
+let cameraPlayerX = 0, cameraPlayerZ = 0;
+function updateGameplayCamera(dt, immediate = false) {
+  const s = playerShip;
+  if (camState.autoZoom) {
+    const desired = desiredCameraDistance();
+    camState.distance = immediate ? desired :
+      camState.distance + (desired - camState.distance) * (1 - Math.exp(-dt * 2.2));
+  }
+  const speed = Math.hypot(s.vx, s.vz);
+  const pitch = THREE.MathUtils.degToRad(camState.pitchDeg);
+  const viewHeight = 2 * camState.distance * Math.tan(THREE.MathUtils.degToRad(effectiveFovDegrees()) * 0.5);
+  const horizontalLimit = camera.aspect < 1 ? Math.max(0.35, camera.aspect * 1.15) : 1;
+  const maxLead = viewHeight * 0.18 / Math.sin(pitch) * horizontalLimit;
+  const lead = Math.min(speed * camState.lookAheadFactor, maxLead);
+  const x = s.x - Math.sin(s.heading) * lead;
+  const z = s.z - Math.cos(s.heading) * lead;
+  const previousCameraPlayerX = cameraPlayerX;
+  const previousCameraPlayerZ = cameraPlayerZ;
+  cameraPlayerX = s.x;
+  cameraPlayerZ = s.z;
+  if (immediate) {
+    camState.targetX = x;
+    camState.targetZ = z;
+  } else {
+    // Compensate follow lag so the actual offset remains ahead of the ship.
+    const smooth = 1 - Math.exp(-6.5 * dt);
+    const movedX = s.x - previousCameraPlayerX;
+    const movedZ = s.z - previousCameraPlayerZ;
+    if (Math.hypot(movedX, movedZ) < 5) {
+      camState.targetX += movedX;
+      camState.targetZ += movedZ;
+    }
+    camState.targetX += (x - camState.targetX) * smooth;
+    camState.targetZ += (z - camState.targetZ) * smooth;
+  }
 }
 
 function updateCameraImmediate() {
@@ -215,6 +349,7 @@ function handleResize() {
   renderer.setSize(w, h, false);
   weatherOverlay.resize(w, h);
   camera.aspect = w / h;
+  if (typeof playerShip !== "undefined" && camState.followPlayer && camState.autoZoom) updateGameplayCamera(0, true);
   updateCameraImmediate();
   const { lowW, lowH } = pixelPass.resize(w, h);
   const el = document.getElementById("info-res");
@@ -330,6 +465,7 @@ function resetMatch(startWave = 0) {
   battle.spawnWave(startWave, playerShip, setWeather);
   camState.targetX = playerShip.x;
   camState.targetZ = playerShip.z;
+  if (camState.followPlayer) updateGameplayCamera(0, true);
   inTitle = false;
   if (ui) refreshMenus();
 }
@@ -349,7 +485,8 @@ function applyPreset(name) {
   if (name === "play") {
     camState.followPlayer = true;
     camState.pitchDeg = 65;
-    camState.distance = 70;
+    camState.distance = 58;
+    camState.autoZoom = true;
     resetMatch(0);
   } else if (name === "shallow") {
     battle.clearEnemies();
@@ -359,7 +496,7 @@ function applyPreset(name) {
     camState.targetX = -60.0;
     camState.targetZ = 1.0;
     camState.pitchDeg = 65;
-    camState.distance = 68;
+    camState.distance = 56;
     playerShip.group.visible = true;
     playerShip.sinking = false;
     playerShip.dead = false;
@@ -385,7 +522,7 @@ function applyPreset(name) {
     camState.targetX = bestX + 12.0;
     camState.targetZ = 0.0;
     camState.pitchDeg = 65;
-    camState.distance = 70;
+    camState.distance = 80;
 
     playerShip.group.visible = true;
     playerShip.sinking = false;
@@ -621,7 +758,10 @@ function updateEnemyHpBars() {
   }
 }
 
+const enemyIndicators = createEnemyIndicators(camera);
+
 function updateLiveHud() {
+  enemyIndicators.update(battle.enemies, playerShip, activeMode === "play" && !inTitle && !isEnded());
   const hpFill = document.getElementById("player-hp-fill");
   const hpText = document.getElementById("player-hp-text");
   const waveText = document.getElementById("wave-info");
@@ -685,7 +825,7 @@ if (restartBtn) restartBtn.addEventListener("click", () => startGame());
 const pitchInput = document.getElementById("ctrl-pitch");
 if (pitchInput) pitchInput.addEventListener("input", () => { camState.pitchDeg = Number(pitchInput.value); updateCameraImmediate(); syncUiValues(); });
 const distInput = document.getElementById("ctrl-dist");
-if (distInput) distInput.addEventListener("input", () => { camState.distance = Number(distInput.value); updateCameraImmediate(); syncUiValues(); });
+if (distInput) distInput.addEventListener("input", () => { camState.autoZoom = false; camState.distance = Number(distInput.value); updateCameraImmediate(); syncUiValues(); });
 
 const verifyBtn = document.getElementById("btn-verify");
 if (verifyBtn) verifyBtn.addEventListener("click", () => {
@@ -715,13 +855,7 @@ function stepSimulation(dt, manualInput = null) {
     battle.update(dt, simTime, playerShip, islands.obstacles, currentWeather, setWeather);
     harpoon.update(dt, simTime, playerShip, battle.enemies, islands.obstacles, currentWeather, input.reel);
 
-    if (camState.followPlayer) {
-      const desiredX = playerShip.x + playerShip.vx * camState.lookAheadFactor;
-      const desiredZ = playerShip.z + playerShip.vz * camState.lookAheadFactor;
-      const smooth = 1.0 - Math.exp(-5.5 * dt);
-      camState.targetX += (desiredX - camState.targetX) * smooth;
-      camState.targetZ += (desiredZ - camState.targetZ) * smooth;
-    }
+    if (camState.followPlayer) updateGameplayCamera(dt);
   } else {
     playerShip.updateBuoyancy(simTime, currentWeather);
     playerShip.wake?.rebuildGeometry(simTime, currentWeather.ampScale, currentWeather.speedScale);
@@ -809,6 +943,7 @@ const api = {
   weatherOverlay,
   get currentWeather() { return currentWeather; },
   setWeather,
+  snapCamera() { updateGameplayCamera(0, true); updateCameraImmediate(); },
   applyPreset,
   resetMatch,
   setPaused(v) { setPausedState(v, false); },
@@ -828,7 +963,7 @@ const api = {
     if (hud) hud.classList.toggle("hidden", !visible);
   },
   setPlayHudVisible(visible) {
-    ["play-hud", "top-hud", "hp-layer", "float-layer", "utility-bar", "tutorial"].forEach((id) => {
+    ["play-hud", "top-hud", "hp-layer", "float-layer", "utility-bar", "tutorial", "enemy-indicators"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = visible ? "" : "none";
     });
@@ -905,5 +1040,11 @@ ui = createGameUI({
 document.getElementById("r1-hud").classList.add("hidden");
 handleResize();
 showTitle();
+playerShip.voxReadyPromise.then(() => {
+  if (camState.followPlayer && camState.autoZoom) {
+    updateGameplayCamera(0, true);
+    updateCameraImmediate();
+  }
+});
 renderFrame();
 requestAnimationFrame(animate);

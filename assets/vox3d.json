@@ -17,10 +17,10 @@
       "file": "vox/ships/ship_player.vox",
       "size_xyz": [
         84,
-        30,
-        63
+        31,
+        66
       ],
-      "voxels": 17911,
+      "voxels": 17908,
       "title": "玩家船·三桅瑙船",
       "origin_vox": [
         36.5,
@@ -32,13 +32,23 @@
       "hull_beam_vox": 23,
       "hull_length_world": 107.2,
       "hull_beam_world": 36.8,
-      "height_above_water_vox": 60,
+      "height_above_water_vox": 63,
       "forward": "+X",
       "sails": "white_red_edge",
       "flag": "red",
       "previews": [
         "preview/vox_ship_player_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          4
+        ],
+        "max_exclusive": [
+          70,
+          27
+        ]
+      },
       "rig": "三桅：前桅、主桅各两层横帆；后桅一面三角斜帆（lateen）；两层船尾楼",
       "mast_count": 3,
       "stern_castle_tiers": 2,
@@ -55,29 +65,33 @@
           21
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          4
+      "previous_r5": {
+        "size_xyz": [
+          84,
+          30,
+          63
         ],
-        "max_exclusive": [
-          70,
-          27
+        "origin_vox": [
+          36.5,
+          15.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": false,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     },
     "ship_enemy_sloop": {
       "file": "vox/ships/ship_enemy_sloop.vox",
       "size_xyz": [
         59,
-        20,
+        21,
         43
       ],
-      "voxels": 3714,
+      "voxels": 3375,
       "title": "敌船·单桅快船",
       "origin_vox": [
         25.5,
-        12.5,
+        8.5,
         3.0
       ],
       "waterline_z": 3,
@@ -92,6 +106,16 @@
       "previews": [
         "preview/vox_ship_enemy_sloop_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          2
+        ],
+        "max_exclusive": [
+          48,
+          15
+        ]
+      },
       "rig": "单桅：一面大纵帆；低干舷、细长船身，无船尾楼",
       "mast_count": 1,
       "stern_castle_tiers": 0,
@@ -99,38 +123,42 @@
       "lanterns_vox": [
         [
           1,
-          10,
+          6,
           9
         ],
         [
           1,
-          14,
+          10,
           9
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          6
+      "previous_r5": {
+        "size_xyz": [
+          59,
+          20,
+          43
         ],
-        "max_exclusive": [
-          48,
-          19
+        "origin_vox": [
+          25.5,
+          12.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": true,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     },
     "ship_enemy_brig": {
       "file": "vox/ships/ship_enemy_brig.vox",
       "size_xyz": [
         72,
-        25,
+        27,
         53
       ],
-      "voxels": 8593,
+      "voxels": 8378,
       "title": "敌船·双桅布里甘廷",
       "origin_vox": [
         31.0,
-        13.5,
+        12.5,
         3.0
       ],
       "waterline_z": 3,
@@ -145,6 +173,16 @@
       "previews": [
         "preview/vox_ship_enemy_brig_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          4
+        ],
+        "max_exclusive": [
+          59,
+          21
+        ]
+      },
       "rig": "双桅：前桅两层横帆，主桅一面大纵帆；单层低船尾楼",
       "mast_count": 2,
       "stern_castle_tiers": 1,
@@ -152,38 +190,42 @@
       "lanterns_vox": [
         [
           1,
-          9,
+          8,
           14
         ],
         [
           1,
-          17,
+          16,
           14
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          5
+      "previous_r5": {
+        "size_xyz": [
+          72,
+          25,
+          53
         ],
-        "max_exclusive": [
-          59,
-          22
+        "origin_vox": [
+          31.0,
+          13.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": true,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     },
     "ship_enemy_warship": {
       "file": "vox/ships/ship_enemy_warship.vox",
       "size_xyz": [
         99,
-        35,
-        74
+        37,
+        77
       ],
-      "voxels": 35509,
+      "voxels": 36014,
       "title": "敌船·三桅黑帆战舰",
       "origin_vox": [
         42.5,
-        17.5,
+        18.5,
         3.0
       ],
       "waterline_z": 3,
@@ -191,13 +233,23 @@
       "hull_beam_vox": 29,
       "hull_length_world": 128.0,
       "hull_beam_world": 46.4,
-      "height_above_water_vox": 71,
+      "height_above_water_vox": 74,
       "forward": "+X",
       "sails": "black",
       "flag": "black_red",
       "previews": [
         "preview/vox_ship_enemy_warship_views.png"
       ],
+      "hull_bounds_vox": {
+        "min": [
+          3,
+          4
+        ],
+        "max_exclusive": [
+          83,
+          33
+        ]
+      },
       "rig": "三桅黑帆：前桅、主桅各两层横帆，后桅纵帆；双排炮门；三层高船尾楼",
       "mast_count": 3,
       "stern_castle_tiers": 3,
@@ -205,30 +257,34 @@
       "lanterns_vox": [
         [
           1,
-          7,
+          8,
           29
         ],
         [
           1,
-          27,
+          28,
           29
         ],
         [
           2,
-          17,
+          18,
           30
         ]
       ],
-      "hull_bounds_vox": {
-        "min": [
-          3,
-          3
+      "previous_r5": {
+        "size_xyz": [
+          99,
+          35,
+          74
         ],
-        "max_exclusive": [
-          83,
-          32
+        "origin_vox": [
+          42.5,
+          18.5,
+          3.0
         ]
-      }
+      },
+      "origin_changed_since_r5": false,
+      "pivot_note": "必须使用当前 origin_vox 作为枢轴，不要使用包围盒中心；更新模型时同步更新 assets.json。"
     }
   },
   "seabed": {
@@ -805,6 +861,8 @@
     "preview/vox_compare_ship_enemy_brig.png",
     "preview/vox_compare_ship_enemy_warship.png",
     "preview/vox_topdown65_px3.png",
+    "preview/vox_topdown65_v2.png",
     "preview/vox_props.png"
-  ]
+  ],
+  "origin_note": "帆装 v2 改变了船只包围盒，部分 origin_vox 随之变化。船体本身、原点定义和水线 z=3 不变。加载时使用 origin_vox，不要使用包围盒中心。"
 }

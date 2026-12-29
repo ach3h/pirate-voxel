@@ -2,7 +2,7 @@ import { nearestOnHull } from "./hullCollision.js";
 import * as THREE from "three";
 import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
-import { sampleWaveAtWorld, getSeabedY, WIND_DIR } from "./waves.js";
+import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -200,11 +200,12 @@ function createLanternWaterGlow(scene, radius = 9.0) {
 }
 
 /**
- * R4 Upgraded Bright-White Pixel-Dithered V-Wake (matches Ref 03):
+ * Historical curved pixel-dithered V-wake:
  * Starts narrow & bright white right at the stern, progressively widens, fades and breaks up with Bayer dithering.
  */
-function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
-  const vertsPerArm = maxPoints * 2;
+function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
+  const across = 2;
+  const vertsPerArm = maxPoints * across;
   const totalVerts = vertsPerArm * 2;
   const positions = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2); // (across 0..1, along 0..1)
@@ -214,8 +215,11 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
   for (let arm = 0; arm < 2; arm++) {
     const base = arm * vertsPerArm;
     for (let i = 0; i < maxPoints - 1; i++) {
-      const a = base + i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        for (let j = 0; j < across - 1; j++) {
+          const a = base + i * across + j;
+          const b = a + across;
+          indices.push(a, a + 1, b, a + 1, b + 1, b);
+        }
     }
   }
 
@@ -223,6 +227,9 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
   geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geom.setAttribute("aUv", new THREE.BufferAttribute(uvs, 2));
   geom.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
+  const sides = new Float32Array(totalVerts);
+  for (let k = 0; k < totalVerts; k++) sides[k] = k < vertsPerArm ? -1 : 1;
+  geom.setAttribute("aSide", new THREE.BufferAttribute(sides, 1));
   geom.setIndex(indices);
 
   const uniforms = { uTime: { value: 0 }, uAmbientDark: { value: 0 } };
@@ -234,9 +241,14 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
     vertexShader: `
       attribute vec2 aUv;
       attribute float aAlpha;
+      attribute float aSide;
+      varying float vSide;
+      varying vec2 vWorld;
       varying vec2 vUv;
       varying float vAlpha;
       void main() {
+        vSide = aSide;
+        vWorld = position.xz;
         vUv = aUv;
         vAlpha = aAlpha;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -245,6 +257,8 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 52) {
     fragmentShader: `
       uniform float uTime;
       uniform float uAmbientDark;
+      varying float vSide;
+      varying vec2 vWorld;
       varying vec2 vUv;
       varying float vAlpha;
 
@@ -283,18 +297,24 @@ void main() {
         float later = clamp((u - 0.333333) / 0.666667, 0.0, 1.0);
         float n = vnoise(vec2(vUv.x * 2.4 + 3.1, u * 32.0));
         float n2 = hash21(floor(vec2(vUv.x * 5.0, u * 65.0)));
-        if (u > 0.333333) {
-          float threshold = 0.22 + 0.72 * later;
-          float noiseValue = n * 0.78 + n2 * 0.22;
-          float edgeBreak = crossDist * crossDist * 0.22 * later;
-          float dither = (bayer4(gl_FragCoord.xy) - 0.5) * 0.16;
-          if (noiseValue - edgeBreak + dither < threshold) discard;
-        }
+        float light = 1.0 - uAmbientDark * 0.22;
         if (u >= 0.999) discard;
-        vec3 col = mix(vec3(1.0), vec3(0.80, 0.96, 0.98), later);
-        col *= (1.0 - uAmbientDark * 0.30);
-        float alpha = (1.0 - later * later) * 0.98 * min(1.0, vAlpha);
-        gl_FragColor = vec4(col, alpha);
+        if (u <= 0.333333) {
+          gl_FragColor = vec4(vec3(1.0) * light, min(1.0, vAlpha));
+          return;
+        }
+        vec2 anchor = vWorld + vec2(vSide * 7.31, vSide * 3.17);
+        float clusters = vnoise(anchor * 0.72) * 0.72 + vnoise(anchor * 2.0 + 4.7) * 0.28;
+        float dither = bayer4(gl_FragCoord.xy);
+        float segments = 0.5 + 0.5 * sin(dot(anchor, vec2(0.91, 0.73)) * 1.45 + n * 3.0);
+        float gaps = smoothstep(0.0, 0.28, later) * (1.0 - smoothstep(0.25, 0.55, segments));
+        float breakup = clusters - (0.32 + 0.34 * later) - gaps * 0.34
+                      - crossDist * crossDist * (0.08 + 0.20 * later);
+        if (breakup + (dither - 0.5) * 0.16 < 0.0) discard;
+        float remaining = pow(1.0 - later, 1.15) * min(1.0, vAlpha);
+        if (dither > remaining * 1.7) discard;
+        vec3 col = mix(vec3(1.0), vec3(0.80, 0.96, 0.98), later) * light;
+        gl_FragColor = vec4(col, (0.30 + 0.70 * remaining) * min(1.0, vAlpha));
       }
     `,
   });
@@ -317,6 +337,11 @@ void main() {
 
   function stern(x, z, heading) {
     return { x: x + Math.sin(heading) * sternOffset, z: z + Math.cos(heading) * sternOffset };
+  }
+  function historyPoint(x, z, h) {
+    const rx = Math.cos(h), rz = -Math.sin(h);
+    const offset = 0.85 * widthScale;
+    return { x, z, h, left: [x - rx * offset, z - rz * offset], right: [x + rx * offset, z + rz * offset] };
   }
 
   const api = {
@@ -348,7 +373,7 @@ void main() {
       const length = shipLength * 3.7;
       for (let i = 0; i <= 40; i++) {
         const d = length * i / 40;
-        trail.push({ x: p.x + Math.sin(heading) * d, z: p.z + Math.cos(heading) * d, h: heading });
+        trail.push(historyPoint(p.x + Math.sin(heading) * d, p.z + Math.cos(heading) * d, heading));
       }
       fade = 1;
       initialized = true;
@@ -358,24 +383,24 @@ void main() {
       seedInfo = null;
       const p = stern(x, z, heading);
       if (!initialized || trail.length === 0) {
-        trail.push({ ...p, h: heading });
+        trail.push(historyPoint(p.x, p.z, heading));
         initialized = true;
       }
       const head = trail[0];
       const jump = Math.hypot(p.x - head.x, p.z - head.z);
       if (jump > shipLength * 2.5) {
         trail.length = 0;
-        trail.push({ ...p, h: heading });
+        trail.push(historyPoint(p.x, p.z, heading));
       } else if (trail.length === 1) {
-        if (jump > 0.05) trail.unshift({ ...p, h: heading });
+        if (jump > 0.05) trail.unshift(historyPoint(p.x, p.z, heading));
       } else {
         // trail[0] is a moving endpoint; fix it once enough distance accumulated.
         const prev = trail[1];
         const d = Math.hypot(p.x - prev.x, p.z - prev.z);
         if (d > shipLength * 0.09) {
-          trail.unshift({ ...p, h: heading });
+          trail.unshift(historyPoint(p.x, p.z, heading));
         } else {
-          head.x = p.x; head.z = p.z; head.h = heading;
+          trail[0] = historyPoint(p.x, p.z, heading);
         }
       }
 
@@ -395,6 +420,13 @@ void main() {
     },
     rebuildGeometry(t, ampScale = 1.0, speedScale = 1.0) {
       uniforms.uTime.value = t;
+      if (fade <= 0.001) {
+        if (alphas[0] !== 0) {
+          alphas.fill(0);
+          geom.attributes.aAlpha.needsUpdate = true;
+        }
+        return;
+      }
       if (trail.length < 2) {
         renderedLength = 0;
         alphas.fill(0);
@@ -424,24 +456,16 @@ void main() {
         const s = samples[i];
         s.x = a.x + (b.x - a.x) * f;
         s.z = a.z + (b.z - a.z) * f;
-        s.y = sampleWaveAtWorld(s.x, s.z, t, 2, ampScale, speedScale).y + 0.18;
-      }
-
-      for (let i = 0; i < maxPoints; i++) {
-        const before = samples[Math.max(0, i - 1)];
-        const after = samples[Math.min(maxPoints - 1, i + 1)];
-        let dx = before.x - after.x;
-        let dz = before.z - after.z;
-        const dl = Math.hypot(dx, dz);
-        if (dl < 1e-5) {
-          dx = -Math.sin(trail[0].h);
-          dz = -Math.cos(trail[0].h);
-        } else {
-          dx /= dl; dz /= dl;
+        const delta = Math.atan2(Math.sin(b.h - a.h), Math.cos(b.h - a.h));
+        const h = a.h + delta * f;
+        s.rx = Math.cos(h);
+        s.rz = -Math.sin(h);
+        s.left ??= [0, 0];
+        s.right ??= [0, 0];
+        for (const key of ["left", "right"]) {
+          s[key][0] = a[key][0] + (b[key][0] - a[key][0]) * f;
+          s[key][1] = a[key][1] + (b[key][1] - a[key][1]) * f;
         }
-        // Forward (-sin h, -cos h) -> right (cos h, -sin h) = (-forward.z, forward.x)
-        samples[i].rx = -dz;
-        samples[i].rz = dx;
       }
 
       for (let arm = 0; arm < 2; arm++) {
@@ -449,21 +473,25 @@ void main() {
         const base = arm * vertsPerArm;
         for (let i = 0; i < maxPoints; i++) {
           const p = samples[i];
-          const d = length * i / (maxPoints - 1);
-          const u = d / maxLen;
-          const spread = (0.85 + 4.3 * u) * widthScale;
-          const later = Math.max(0, (u - 0.333) / 0.667);
-          const halfRibbon = (u <= 0.333
-            ? 0.34 + 0.12 * (u / 0.333)
-            : 0.46 + 1.35 * later) * widthScale;
-
-          for (let side = 0; side < 2; side++) {
-            const off = sign * (side === 0 ? Math.max(0.05, spread - halfRibbon) : spread + halfRibbon);
-            const k = base + i * 2 + side;
-            positions[k * 3] = p.x + p.rx * off;
-            positions[k * 3 + 1] = p.y;
-            positions[k * 3 + 2] = p.z + p.rz * off;
-            uvs[k * 2] = side;
+          const u = i / (maxPoints - 1);
+          const later = Math.max(0, (u - 1 / 3) / (2 / 3));
+          const expansion = widthScale * (1.3 * Math.min(1, u * 3) + 3.2 * u);
+          const halfRibbon = widthScale * (u <= 1 / 3
+            ? 0.36 + 0.29 * u * 3
+            : 0.65 + 1.15 * later);
+          const edge = arm === 0 ? p.left : p.right;
+          const cx = edge[0] + p.rx * sign * expansion;
+          const cz = edge[1] + p.rz * sign * expansion;
+          const surface = sampleWakeSurface(cx, cz, t, ampScale, speedScale);
+          const lateralSlope = surface.gx * p.rx + surface.gz * p.rz;
+          for (let side = 0; side < across; side++) {
+            const v = side / (across - 1);
+            const lateral = (v * 2 - 1) * halfRibbon;
+            const k = base + i * across + side;
+            positions[k * 3] = cx + p.rx * lateral;
+            positions[k * 3 + 1] = surface.y + lateralSlope * lateral + 0.22;
+            positions[k * 3 + 2] = cz + p.rz * lateral;
+            uvs[k * 2] = v;
             uvs[k * 2 + 1] = u;
             alphas[k] = fade;
           }
