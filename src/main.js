@@ -6,6 +6,7 @@ import { createSea, runGpuJsWaveConsistencyTest } from "./sea.js";
 import { createVoxelShip, cameraWaveVisual } from "./ship.js";
 import { createIslands } from "./islands.js";
 import { createCombatSystem } from "./combat.js";
+import { createAimPreview } from "./aimPreview.js";
 import { createHarpoonSystem } from "./harpoon.js";
 import { createBattleManager } from "./enemyAI.js";
 import { createWeatherOverlay } from "./weather.js";
@@ -297,8 +298,18 @@ const weatherOverlay = createWeatherOverlay(scene, weatherCanvas);
 const combat = createCombatSystem(scene, {
   onFeedback: addShake,
   onFloatingText: (txt, x, y, z, col) => spawnFloatingText(txt, x, y, z, col, false),
-  onWaveBlocked: (x, y, z) => spawnFloatingText("巨浪吞弹！", x, y, z, "#aef8ff", true),
+  onWaveBlocked: (x, y, z) => {
+    if (activeMode === "play" && !inTitle && ui?.consumeWaveBlockText())
+      spawnFloatingText("巨浪吞弹！", x, y, z, "#aef8ff", true);
+  },
 });
+
+const aimPreview = createAimPreview(scene);
+function refreshAimPreview(dt, force = false) {
+  if (!ui) return;
+  aimPreview.update(dt, playerShip, battle.enemies, simTime, currentWeather,
+    activeMode === "play" && !inTitle && !isEnded(), screenToSeaWorld, force);
+}
 
 const harpoon = createHarpoonSystem(scene, {
   onFeedback: addShake,
@@ -908,6 +919,7 @@ function stepSimulation(dt, manualInput = null) {
   islands.update(simTime);
   weatherOverlay.update(dt, currentWeather);
   updateCameraImmediate();
+  refreshAimPreview(dt);
   updateFloatingTexts(dt);
   updateLiveHud();
   ui?.update(dt, input, {
@@ -925,6 +937,8 @@ pixelPass.beforeRender.push(
 );
 
 function renderFrame() {
+  if (ui && (inTitle || activeMode !== "play" || isEnded() || playerShip.dead || playerShip.sinking))
+    aimPreview.lines.visible = false;
   pixelPass.render(scene, camera);
 }
 
@@ -953,6 +967,7 @@ const api = {
   battle,
   harpoon,
   combat,
+  aimPreview,
   islands,
   seabed,
   sea,
@@ -995,6 +1010,7 @@ const api = {
     for (const e of battle.enemies) if (e.group.visible) e.updateBuoyancy(simTime, currentWeather);
     weatherOverlay.update(0.001, currentWeather);
     updateCameraImmediate();
+    refreshAimPreview(0, true);
     updateFloatingTexts(0.001);
     updateLiveHud();
     renderFrame();

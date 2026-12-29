@@ -28,7 +28,7 @@ export function createSea(scene) {
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
-    depthWrite: false,
+    depthWrite: true,
     side: THREE.FrontSide,
     vertexShader: `
       uniform float uTime;
@@ -158,11 +158,14 @@ export function createSea(scene) {
         vec3 waterCol = mix(colShallowHi, colShallow, smoothstep(1.2, 2.6, waterDepth));
         waterCol = mix(waterCol, colMid, d1);
         waterCol = mix(waterCol, colDeep, d2);
-        float depth01 = clamp((waterDepth - 1.25) / (9.0 - 1.25), 0.0, 1.0);
+        float depthU = 0.5 + 0.5 * cos(6.283185307 * (uTime - 8.0) / 20.0);
+        float depthBig = depthU * depthU * depthU;
+        float paletteDepth = max(0.15, waterDepth - depthBig * 0.75 * vWaveY);
+        float depth01 = clamp((paletteDepth - 1.25) / (9.0 - 1.25), 0.0, 1.0);
         float shoreDepth = 0.72 * smoothstep(0.0, isSandbar ? 4.0 : 5.5, shoreD);
         depth01 = mix(depth01, min(depth01, shoreDepth), shoreInfluence);
         float shallowDepth = 1.25 + shoreDepth * (9.0 - 1.25);
-        float colorDepth = mix(waterDepth, min(waterDepth, shallowDepth), shoreInfluence);
+        float colorDepth = mix(paletteDepth, min(paletteDepth, shallowDepth), shoreInfluence);
         d1 = smoothstep(1.6, 4.0, colorDepth);
         d2 = smoothstep(3.6, 7.2, colorDepth);
         waterCol = mix(colShallowHi, colShallow, smoothstep(1.2, 2.6, colorDepth));
@@ -181,7 +184,17 @@ export function createSea(scene) {
         // Distinct dark trough band directly ahead of wave wall
         float troughBand = smoothstep(0.12, 0.42, phase) * smoothstep(1.65, 0.78, phase);
         float ndl = clamp(dot(N, uLightDir), 0.0, 1.0);
-        waterCol = mix(waterCol, colTrough, troughBand * 0.78 * (1.0 - 0.65 * shoreInfluence));
+        waterCol = mix(waterCol, colTrough, troughBand * 0.20 * (1.0 - 0.65 * shoreInfluence));
+
+        float swellU = 0.5 + 0.5 * cos(6.283185307 * (uTime - 8.0) / 20.0);
+        float swellBig = swellU * swellU * swellU;
+        float leadingFace = smoothstep(-0.02, 0.18, phase) * (1.0 - smoothstep(1.05, 1.65, phase));
+        float backFace = smoothstep(-1.85, -0.65, phase) * (1.0 - smoothstep(-0.18, 0.02, phase));
+        float castShadow = smoothstep(0.75, 1.15, phase) * (1.0 - smoothstep(1.45, 2.15, phase));
+        float striped = 0.90 + 0.10 * sin(phase * 18.0 + patchNoise * 4.0);
+        waterCol *= 1.0 - leadingFace * mix(0.15, 0.32, swellBig) * (1.0 - 0.5 * shoreInfluence) * striped;
+        waterCol *= 1.0 - castShadow * mix(0.06, 0.20, swellBig);
+        waterCol = mix(waterCol, min(vec3(1.0), waterCol * 1.48 + vec3(0.025, 0.10, 0.14)), backFace * mix(0.35, 0.85, swellBig));
 
         float sss = smoothstep(-1.1, -0.15, phase) * smoothstep(0.12, -0.05, phase);
         vec3 sssCol = uWaterLutEnabled > 0.5 ? texture2D(uWaterLut, vec2(0.2, 0.5)).rgb : vec3(0.26, 0.84, 0.83);
@@ -277,6 +290,7 @@ export function createSea(scene) {
         if (uWaterLutEnabled < 0.5) finalCol *= (1.0 - uAmbientDark * 0.55);
 
         float shoreFoam = 0.0;
+        float shoreLine = 0.0;
         if (shoreD < 2.5 && shoreLand < 0.5) {
           vec2 sp = (floor(vWorldPos.xz / 0.32) + 0.5) * 0.32;
           float noiseS = vnoise(sp * 0.72 + vec2(uTime * 0.08, -uTime * 0.06));
@@ -298,6 +312,21 @@ export function createSea(scene) {
           finalCol = mix(finalCol, shoreFoamCol, shoreFoam);
         }
 
+        // Keep the shaded leading face distinctly blue so its slope remains readable at night.
+        vec3 frontTint = uAmbientDark > 0.1 ? vec3(0.045, 0.135, 0.245) : vec3(0.045, 0.20, 0.40);
+        float frontDetail = 0.88 + 0.12 * patchNoise + 0.06 * sin(phase * 13.0 + patchNoise * 3.0);
+        finalCol = mix(finalCol, max(finalCol, frontTint * frontDetail), leadingFace * swellBig * (1.0 - totalFoam) * (1.0 - shoreInfluence * 0.5));
+
+        // Bright, thin foam line within distance 0 to 1 of the shore map, broken up by noise.
+        if (shoreD >= 0.0 && shoreD <= 1.0 && shoreLand < 0.5) {
+          vec2 lp = (floor(vWorldPos.xz / 0.16) + 0.5) * 0.16;
+          float gapNoise = vnoise(lp * 0.85 + vec2(uTime * 0.10, -uTime * 0.07));
+          float lineCenter = 0.62 + 0.08 * sin(uTime * 1.4 + gapNoise * 3.0);
+          float lineMask = 1.0 - step(0.20, abs(shoreD - lineCenter));
+          shoreLine = lineMask * step(0.36, gapNoise);
+          finalCol = mix(finalCol, vec3(222.0, 249.0, 255.0) / 255.0, shoreLine);
+        }
+
         // Soft boundary fog/darkening
         if (uBoundaryDark > 0.001) {
           finalCol = mix(finalCol, vec3(0.05, 0.14, 0.26), uBoundaryDark * 0.65);
@@ -306,8 +335,10 @@ export function createSea(scene) {
         float depthAlpha = mix(0.10, 0.90, smoothstep(1.85, 5.2, waterDepth));
         float shoreAlpha = mix(0.65, 0.94, smoothstep(0.0, isSandbar ? 4.0 : 5.5, shoreD));
         depthAlpha = mix(depthAlpha, shoreAlpha, shoreInfluence);
-        float alpha = clamp(max(max(depthAlpha, shoreFoam * 0.95), max(totalFoam * 0.96, troughBand * 0.86 * (1.0 - shoreInfluence))), 0.10, 0.97);
+        float wallOpacity = smoothstep(2.0, 7.0, vSwellY) * 0.98;
+        float alpha = clamp(max(max(max(depthAlpha, wallOpacity), shoreFoam * 0.95), max(totalFoam * 0.96, troughBand * 0.86 * (1.0 - shoreInfluence))), 0.10, 0.97);
 
+        alpha = mix(alpha, 1.0, shoreLine);
         gl_FragColor = vec4(finalCol, alpha);
       }
     `,
@@ -336,7 +367,7 @@ export function createSea(scene) {
         fitPoint.set(i === 0 || i === 3 ? -1 : 1, i < 2 ? -1 : 1, 0.5).unproject(camera);
         fitRay.copy(fitPoint).sub(camera.position).normalize();
         // Include both troughs and crests, which shift the visible surface.
-        for (const y of [-10, 12]) {
+        for (const y of [-12, 20]) {
           const d = (y - camera.position.y) / fitRay.y;
           if (!(d > 0)) { valid = false; continue; }
           const x = camera.position.x + fitRay.x * d;

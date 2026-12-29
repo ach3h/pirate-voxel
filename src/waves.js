@@ -91,6 +91,17 @@ export const WAVE_LIST = [
 ];
 
 const TWO_PI = Math.PI * 2.0;
+export const SWELL_ENVELOPE_PERIOD = 20.0;
+export const SWELL_PEAK_TIME = 8.0;
+
+// Zero in calm intervals, one at the peak of each 20-second swell cycle.
+export function swellPulse(t) {
+  const u = 0.5 + 0.5 * Math.cos(TWO_PI * (t - SWELL_PEAK_TIME) / SWELL_ENVELOPE_PERIOD);
+  return u * u * u;
+}
+export function swellEnvelope(t) {
+  return 0.72 + 1.68 * swellPulse(t);
+}
 
 export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.0) {
   let dx = 0.0;
@@ -104,6 +115,10 @@ export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.
   let primaryCrest = 0.0;
   let primaryFrontSlope = 0.0;
   let primaryTheta = 0.0;
+  const pulse = swellPulse(t);
+  const envelope = 0.72 + 1.68 * pulse;
+  const lift = 0.28 * pulse;
+  const frontSharp = 0.42 * pulse;
 
   for (let i = 0; i < WAVE_LIST.length; i++) {
     const w = WAVE_LIST[i];
@@ -119,6 +134,7 @@ export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.
       spd = w.speed;
     }
     if (w.isSwell) {
+      amp *= envelope;
       // Keep the main swell between 12 and 16 units/s across weather.
       spd = w.speed + (Math.min(speedScale, 1.45) - 1.0) / 0.45 * 2.0;
     }
@@ -136,21 +152,28 @@ export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.
     const dThetaDx = k * dX - dZ * dWarpDPerp;
     const dThetaDz = k * dZ + dX * dWarpDPerp;
 
-    const qa = w.steepness * amp;
+    const qa = w.steepness * amp * (w.isSwell ? (1.0 + 0.35 * pulse) / envelope : 1.0);
+    let height = c;
+    let dh = -s;
+    if (w.isSwell) {
+      // Preserve crest height while limiting trough depth, and steepen the leading face.
+      height = (c + lift) / (1.0 + lift) - frontSharp * 0.5 * s * (1.0 + c);
+      dh = -s / (1.0 + lift) - frontSharp * 0.5 * (c + 2.0 * c * c - 1.0);
+    }
     dx += -dX * qa * s;
-    dy += amp * c;
+    dy += amp * height;
     dz += -dZ * qa * s;
 
     if (w.isSwell) {
-      swellY += amp * c;
+      swellY += amp * height;
     }
 
     txX += -dX * qa * c * dThetaDx;
-    txY += -amp * s * dThetaDx;
+    txY += amp * dh * dThetaDx;
     txZ += -dZ * qa * c * dThetaDx;
 
     tzX += -dX * qa * c * dThetaDz;
-    tzY += -amp * s * dThetaDz;
+    tzY += amp * dh * dThetaDz;
     tzZ += -dZ * qa * c * dThetaDz;
 
     if (i === 0) {
@@ -200,13 +223,14 @@ export function sampleWaveAtWorld(wx, wz, t, iterations = 4, ampScale = 1.0, spe
 }
 
 // Lightweight surface sampling for decorative wakes; gameplay sampling is unchanged.
+let wakePulse = 0;
 let wakeCacheT = NaN, wakeCacheAmp = NaN, wakeCacheSpeed = NaN;
 const wakeParams = WAVE_LIST.map(() => ({ k: 0, dx: 0, dz: 0, amp: 0, qa: 0, phase: 0 }));
-const wakeSurface = { x: 0, y: 0, z: 0, gx: 0, gz: 0 };
-const wakeOut = { y: 0, gx: 0, gz: 0 };
+const wakeSurface = { x: 0, y: 0, z: 0, gx: 0, gz: 0, swellY: 0 };
+const wakeOut = { y: 0, gx: 0, gz: 0, swellY: 0 };
 
 function evalWakeDisplacement(x, z) {
-  let dx = 0, dy = 0, dz = 0, gx = 0, gz = 0;
+  let dx = 0, dy = 0, dz = 0, gx = 0, gz = 0, swellY = 0;
   for (let i = 0; i < WAVE_LIST.length; i++) {
     const w = WAVE_LIST[i], q = wakeParams[i];
     let warp = 0, dw = 0;
@@ -221,18 +245,26 @@ function evalWakeDisplacement(x, z) {
     const c = Math.cos(theta), sn = Math.sin(theta);
     dx -= q.dx * q.qa * sn;
     dz -= q.dz * q.qa * sn;
-    dy += q.amp * c;
-    const slope = -q.amp * sn;
+    let height = c, slope = -q.amp * sn;
+    if (q.swell) {
+      const lift = 0.28 * wakePulse;
+      const sharp = 0.42 * wakePulse;
+      height = (c + lift) / (1 + lift) - sharp * 0.5 * sn * (1 + c);
+      slope = q.amp * (-sn / (1 + lift) - sharp * 0.5 * (c + 2 * c * c - 1));
+    }
+    dy += q.amp * height;
+    if (q.swell) swellY += q.amp * height;
     gx += slope * (q.k * q.dx - q.dz * dw);
     gz += slope * (q.k * q.dz + q.dx * dw);
   }
   wakeSurface.x = dx; wakeSurface.y = dy; wakeSurface.z = dz;
-  wakeSurface.gx = gx; wakeSurface.gz = gz;
+  wakeSurface.gx = gx; wakeSurface.gz = gz; wakeSurface.swellY = swellY;
   return wakeSurface;
 }
 
 export function sampleWakeSurface(x, z, t, ampScale = 1, speedScale = 1) {
   if (t !== wakeCacheT || ampScale !== wakeCacheAmp || speedScale !== wakeCacheSpeed) {
+    wakePulse=swellPulse(t);
     wakeCacheT=t; wakeCacheAmp=ampScale; wakeCacheSpeed=speedScale;
     for (let i=0;i<WAVE_LIST.length;i++) {
       const w=WAVE_LIST[i],q=wakeParams[i];
@@ -243,9 +275,13 @@ export function sampleWakeSurface(x, z, t, ampScale = 1, speedScale = 1) {
           1.1+.3*(ampScale-1.28)/.27;
         spd=w.speed;
       }
-      if(w.isSwell)spd=w.speed+(Math.min(speedScale,1.45)-1)/.45*2;
+      if(w.isSwell){
+        amp*=swellEnvelope(t);
+        spd=w.speed+(Math.min(speedScale,1.45)-1)/.45*2;
+      }
+      q.swell=w.isSwell;
       q.k=TWO_PI/w.wavelength;q.dx=w.dirX;q.dz=w.dirZ;
-      q.amp=amp;q.qa=w.steepness*amp;q.phase=w.phase-q.k*spd*t;
+      q.amp=amp;q.qa=w.steepness*amp*(w.isSwell?(1+0.35*wakePulse)/swellEnvelope(t):1);q.phase=w.phase-q.k*spd*t;
     }
   }
   let a=evalWakeDisplacement(x,z);
@@ -253,7 +289,7 @@ export function sampleWakeSurface(x, z, t, ampScale = 1, speedScale = 1) {
   a=evalWakeDisplacement(x0,z0);
   x0=x-a.x;z0=z-a.z;
   a=evalWakeDisplacement(x0,z0);
-  wakeOut.y=a.y;wakeOut.gx=a.gx;wakeOut.gz=a.gz;
+  wakeOut.y=a.y;wakeOut.gx=a.gx;wakeOut.gz=a.gz;wakeOut.swellY=a.swellY;
   return wakeOut;
 }
 
@@ -297,7 +333,8 @@ export function buildWaveGLSL() {
     ${w.boatFeel
       ? "float amp = ampScale <= 1.0 ? 0.8 * ampScale : ampScale <= 1.28 ? 0.8 + 0.3 * (ampScale - 1.0) / 0.28 : 1.1 + 0.3 * (ampScale - 1.28) / 0.27;"
       : "float amp = " + f(w.amp) + " * ampScale;"}
-    float qa = ${f(w.steepness)} * amp;
+    ${w.isSwell ? "amp *= 0.72 + 1.68 * swellPulse;" : ""}
+    float qa = ${f(w.steepness)} * amp${w.isSwell ? " * ((1.0 + 0.35 * swellPulse) / (0.72 + 1.68 * swellPulse))" : ""};
     ${w.boatFeel ? "float spd = " + f(w.speed) + ";" :
       w.isSwell ? "float spd = " + f(w.speed) + " + (min(speedScale, 1.45) - 1.0) / 0.45 * 2.0;" :
       "float spd = " + f(w.speed) + " * speedScale;"}
@@ -313,17 +350,20 @@ export function buildWaveGLSL() {
     float dThetaDx = k * dir.x - dir.y * dWarp;
     float dThetaDz = k * dir.y + dir.x * dWarp;
 
+    float height = c;
+    float dh = -s;
+    ${w.isSwell ? "float lift = 0.28 * swellPulse; float sharp = 0.42 * swellPulse; height = (c + lift) / (1.0 + lift) - sharp * 0.5 * s * (1.0 + c); dh = -s / (1.0 + lift) - sharp * 0.5 * (c + 2.0 * c * c - 1.0);" : ""}
     disp.x += -dir.x * qa * s;
-    disp.y += amp * c;
+    disp.y += amp * height;
     disp.z += -dir.y * qa * s;
-    ${w.isSwell ? "swellY += amp * c;" : ""}
+    ${w.isSwell ? "swellY += amp * height;" : ""}
 
     tx.x += -dir.x * qa * c * dThetaDx;
-    tx.y += -amp * s * dThetaDx;
+    tx.y += amp * dh * dThetaDx;
     tx.z += -dir.y * qa * c * dThetaDx;
 
     tz.x += -dir.x * qa * c * dThetaDz;
-    tz.y += -amp * s * dThetaDz;
+    tz.y += amp * dh * dThetaDz;
     tz.z += -dir.y * qa * c * dThetaDz;
     ${i === 0 ? "crest += max(0.0, c); frontSlope += s; primaryTheta = theta;" : ""}
     ${i === 1 ? "crest += 0.35 * max(0.0, c); frontSlope += 0.45 * s;" : ""}
@@ -350,6 +390,8 @@ WaveSample evalGerstnerDisplaced(vec2 p0, float t, float ampScale, float speedSc
   float crest = 0.0;
   float frontSlope = 0.0;
   float primaryTheta = 0.0;
+  float swellU = 0.5 + 0.5 * cos(6.283185307 * (t - ${f(SWELL_PEAK_TIME)}) / ${f(SWELL_ENVELOPE_PERIOD)});
+  float swellPulse = swellU * swellU * swellU;
   ${body}
   WaveSample ws;
   ws.disp = disp;

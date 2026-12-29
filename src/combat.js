@@ -4,6 +4,7 @@ import { obstacleContains } from "./hullCollision.js";
 import { buildVoxelGeometry } from "./voxLoader.js";
 import { createInstancedParticles } from "./particles.js";
 import { sampleWaveAtWorld } from "./waves.js";
+import { createWaterColumns } from "./waterColumns.js";
 import { CANNON_CFG } from "./balance.js";
 
 export function createCombatSystem(scene, callbacks = {}) {
@@ -13,8 +14,9 @@ export function createCombatSystem(scene, callbacks = {}) {
   let explosionGeoms = [new THREE.BoxGeometry(0.95, 0.95, 0.95)];
   let debrisGeom = new THREE.BoxGeometry(0.35, 0.25, 0.55);
 
-  const ballMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const fallbackBallMat = new THREE.MeshLambertMaterial({ color: 0x22262e });
+  // Transparent queue renders projectiles after the sea, so the sea depth buffer hides them.
+  const ballMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1 });
+  const fallbackBallMat = new THREE.MeshLambertMaterial({ color: 0x22262e, transparent: true, opacity: 1 });
 
   // R4: Fluffy bright white-to-light-gray cannon smoke (emissive lift so it never looks dirty dark gray)
   const smokeMat = new THREE.MeshLambertMaterial({
@@ -48,6 +50,8 @@ export function createCombatSystem(scene, callbacks = {}) {
   let voxParticlesLoaded = false;
 
   const particles = createInstancedParticles(scene);
+  const waterColumns = createWaterColumns(scene);
+  const absorbed = [];
   const voxReadyPromise = particles.ready.then(() => {
     if (particles.cannonball) {
       ballGeom = particles.cannonball;
@@ -99,8 +103,9 @@ export function createCombatSystem(scene, callbacks = {}) {
     fxList.push({ kind, mesh, geoms, x, y, z, vx, vy, vz, gravity, life: 0, maxLife, scale, spin });
   }
 
-  function spawnSplashBurst(x, y, z, isWaveBlock = false) {
+  function spawnSplashBurst(x, y, z, isWaveBlock = false, weather = null) {
     audio.play(isWaveBlock ? "blocked" : "splash");
+    waterColumns.spawn(x, y, z, weather);
     if (particles.splash(x, y, z, isWaveBlock)) return;
     // R4: Dramatic tall luminous splash column when a wave swallows a cannonball
     const scale = isWaveBlock ? 2.05 : 0.95;
@@ -281,6 +286,17 @@ export function createCombatSystem(scene, callbacks = {}) {
     balls.splice(idx, 1);
   }
 
+  function absorbBall(idx, w, weather, t) {
+    const b = balls[idx];
+    balls.splice(idx, 1);
+    b.trailLine.visible = false;
+    b.visualAge = 0;
+    b.entered = b.y <= w.y + 0.05;
+    b.entryAge = 0;
+    if (b.entered) waterColumns.spawn(b.x, w.y, b.z, weather);
+    absorbed.push(b);
+  }
+
   let blockBannerCooldown = 0;
 
   function update(dt, t, weather, allShips, obstacles) {
@@ -352,30 +368,30 @@ export function createCombatSystem(scene, callbacks = {}) {
           const w = sampleWaveAtWorld(b.x, b.z, stepT, 2, weather.ampScale, weather.speedScale);
           const blockH = w.swellY * weather.blockScale;
           if (w.swellY > 0.0 && b.y <= blockH) {
-            spawnSplashBurst(b.x, Math.max(w.y, b.y), b.z, true);
+            audio.play("blocked");
             state.stats.totalBlocked++;
             if (b.team === "player") {
               state.stats.blocked++;
               state.stats.lastEvent = "巨浪吞弹！";
               if (blockBannerCooldown <= 0 && callbacks.onWaveBlocked) {
                 blockBannerCooldown = 0.28;
-                callbacks.onWaveBlocked(b.x, Math.max(w.y, b.y) + 2.4, b.z);
+                callbacks.onWaveBlocked(b.x, w.y + 2.4, b.z);
               }
             }
-            removeBall(i);
+            absorbBall(i, w, weather, stepT);
             removed = true;
             break;
           }
           if (b.y <= w.y) {
-            spawnSplashBurst(b.x, w.y, b.z, false);
+            audio.play("splash");
+            absorbBall(i, w, weather, stepT);
             if (b.team === "player") state.stats.splashed++;
-            removeBall(i);
             removed = true;
             break;
           }
         }
 
-        if (b.age >= CANNON_CFG.maxFlightTime || b.y < -8.0) {
+        if (b.age >= CANNON_CFG.maxFlightTime || b.y < -20.0) {
           removeBall(i);
           removed = true;
           break;
@@ -401,6 +417,48 @@ export function createCombatSystem(scene, callbacks = {}) {
     }
 
     particles.update(dt);
+
+    // Keep absorbed projectiles visible until they actually enter the water surface.
+    for (let i = absorbed.length - 1; i >= 0; i--) {
+      const b = absorbed[i];
+      b.visualAge += dt;
+      const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+      const h = dt / steps;
+      for (let k = 0; k < steps; k++) {
+        if (!b.entered) {
+          const prevX = b.x, prevY = b.y, prevZ = b.z;
+          b.x += b.vx * h;
+          b.z += b.vz * h;
+          b.vy -= CANNON_CFG.gravity * h;
+          // Dive toward the wave rather than continuing far beyond the blocked point.
+          b.vy -= 65.0 * h;
+          b.y += b.vy * h;
+          const sample = sampleWaveAtWorld(b.x, b.z, t, 2, weather.ampScale, weather.speedScale);
+          if (b.y <= sample.y || b.visualAge > 0.8) {
+            const previous = sampleWaveAtWorld(prevX, prevZ, t, 2, weather.ampScale, weather.speedScale);
+            const a = prevY - previous.y, c = b.y - sample.y;
+            const f = a > c ? THREE.MathUtils.clamp(a / (a - c), 0, 1) : 1;
+            b.x = prevX + (b.x - prevX) * f;
+            b.z = prevZ + (b.z - prevZ) * f;
+            b.y = previous.y + (sample.y - previous.y) * f;
+            b.entered = true;
+            b.waterY = b.y;
+            waterColumns.spawn(b.x, b.y, b.z, weather);
+          }
+        } else {
+          b.entryAge += h;
+          b.y -= 5.0 * h;
+        }
+      }
+      b.mesh.position.set(b.x, b.y, b.z);
+      if (b.entered && b.entryAge >= 0.08) {
+        scene.remove(b.mesh);
+        scene.remove(b.trailLine);
+        b.trailGeom.dispose();
+        absorbed.splice(i, 1);
+      }
+    }
+    waterColumns.update(dt, t, weather);
 
     // Update voxel FX
     for (let i = fxList.length - 1; i >= 0; i--) {
@@ -438,6 +496,8 @@ export function createCombatSystem(scene, callbacks = {}) {
     voxReadyPromise,
     get voxParticlesLoaded() { return voxParticlesLoaded && particles.loadedCount === 14; },
     particles,
+    waterColumns,
+    absorbed,
     state,
     balls,
     fxList,
@@ -447,6 +507,13 @@ export function createCombatSystem(scene, callbacks = {}) {
     update,
     reset() {
       particles.clear();
+      waterColumns.clear();
+      while (absorbed.length) {
+        const b = absorbed.pop();
+        scene.remove(b.mesh);
+        scene.remove(b.trailLine);
+        b.trailGeom.dispose();
+      }
       pendingShots.length = 0;
       while (balls.length) removeBall(balls.length - 1);
       while (fxList.length) {

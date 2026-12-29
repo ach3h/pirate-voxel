@@ -166,7 +166,7 @@ export function createInstancedParticles(scene) {
 
     splash(x, y, z, blocked = false) {
       if (!batches.splash_0) return false;
-      const n = blocked ? count(20, 30) : count(8, 14);
+      const n = blocked ? count(8, 12) : count(8, 14);
       emitted[blocked ? "blocked" : "splash"] += n;
       for (let i = 0; i < n; i++) {
         const up = rand(9, 16);

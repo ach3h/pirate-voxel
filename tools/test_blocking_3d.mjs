@@ -50,7 +50,7 @@ export function runBlockingTest(weather, shots = 2000, seed = 20261229) {
         }
         if (y <= w.y) break;
       }
-      if (y < -8.0) break;
+      if (y < -20.0) break;
     }
   }
   const rate = blocked / shots;

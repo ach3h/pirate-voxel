@@ -2,7 +2,7 @@ import { nearestOnHull, obstacleCircles } from "./hullCollision.js";
 import * as THREE from "three";
 import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
-import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR } from "./waves.js";
+import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR, swellPulse } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -648,11 +648,14 @@ function installHitFlash(mesh) {
   const flash = { value: 0 };
   const fill = { value: 0.82 };
   const mastSway = { value: 0 };
+  const waveShade = { value: 1 };
+  mat.userData.waveShade = waveShade;
   mat.userData.mastSway = mastSway;
   mat.userData.hitFlash = flash;
   mat.userData.shipFill = fill;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uHitFlash = flash;
+    shader.uniforms.uWaveShade = waveShade;
     shader.uniforms.uShipFill = fill;
     shader.uniforms.uMastSway = mastSway;
     shader.vertexShader = "uniform float uMastSway;\n" + shader.vertexShader;
@@ -664,10 +667,10 @@ function installHitFlash(mesh) {
       "float mastC = cos(mastAngle), mastS = sin(mastAngle);\n" +
       "transformed.xy = vec2(mastC * transformed.x - mastS * (transformed.y - 1.0), 1.0 + mastS * transformed.x + mastC * (transformed.y - 1.0)) * mastWeight + transformed.xy * (1.0 - mastWeight);\n"
     );
-    shader.fragmentShader = "uniform float uHitFlash;\nuniform float uShipFill;\n" + shader.fragmentShader;
+    shader.fragmentShader = "uniform float uWaveShade;\nuniform float uHitFlash;\nuniform float uShipFill;\n" + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
-      "outgoingLight = mix(max(min(outgoingLight * 1.5, diffuseColor.rgb * 1.02 + vec3(0.02)), diffuseColor.rgb * uShipFill), vec3(1.0), uHitFlash);\n#include <opaque_fragment>"
+      "outgoingLight = mix(max(min(outgoingLight * 1.5, diffuseColor.rgb * 1.02 + vec3(0.02)), diffuseColor.rgb * uShipFill) * uWaveShade, vec3(1.0), uHitFlash);\n#include <opaque_fragment>"
     );
   };
   mat.customProgramCacheKey = () => "ship-hit-flash-r5";
@@ -1324,6 +1327,14 @@ export function createVoxelShip(scene, options = {}) {
       group.rotation.z = roll + tilt * 0.78;
 
       const lift = THREE.MathUtils.smoothstep(avgY, -1.0, 3.2 * ampScale);
+      if (hullMesh.material.userData.waveShade) {
+        const ph = Math.atan2(Math.sin(center.primaryTheta), Math.cos(center.primaryTheta));
+        const trough = 1.0 - THREE.MathUtils.smoothstep(avgY, -2.0 * ampScale, -0.15);
+        const front = THREE.MathUtils.smoothstep(ph, 0.15, 0.55) *
+          (1.0 - THREE.MathUtils.smoothstep(ph, 1.5, 2.3));
+        const shade = Math.max(0.125 * trough, 0.15 * front * swellPulse(t));
+        hullMesh.material.userData.waveShade.value = 1.0 - shade;
+      }
       attitude.lift = lift;
       // Preserve the stronger on-screen heave of the previous 35-degree camera
       // without changing the physical wave height or the ship's origin.
