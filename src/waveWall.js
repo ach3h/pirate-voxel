@@ -1,4 +1,4 @@
-import { sampleWaveAtWorld, swellEnvelope, WIND_DIR, WAVE_LIST } from "./waves.js";
+import { sampleWaveAtWorld, swellEnvelope, waveDirectionAt, WAVE_LIST } from "./waves.js";
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -26,13 +26,14 @@ export function alignToWaveSlope(x, z, t, weather) {
     target = bottom - (bottom - top) * (0.25 + 0.5 * strength);
   }
 
+  const dir = waveDirectionAt(t);
   let nx = x, nz = z;
   if (target !== initial) {
     for (let i = 0; i < 4; i++) {
       q = sampleWaveAtWorld(nx, nz, t, 3, amp, speed);
       const delta = wrap(target - q.primaryTheta);
-      nx += WIND_DIR.x * delta / k;
-      nz += WIND_DIR.z * delta / k;
+      nx += dir.x * delta / k;
+      nz += dir.z * delta / k;
       if (Math.abs(delta) < 0.005) break;
     }
   }

@@ -3,7 +3,7 @@ import { audio } from "./audio.js";
 import { obstacleContains } from "./hullCollision.js";
 import { buildVoxelGeometry } from "./voxLoader.js";
 import { createInstancedParticles } from "./particles.js";
-import { sampleWaveAtWorld, WAVE_LIST, WIND_DIR } from "./waves.js";
+import { sampleWaveAtWorld, WAVE_LIST, waveDirectionAt } from "./waves.js";
 import { createWaterColumns } from "./waterColumns.js";
 import { alignToWaveSlope } from "./waveWall.js";
 import { CANNON_CFG } from "./balance.js";
@@ -442,8 +442,9 @@ export function createCombatSystem(scene, callbacks = {}) {
           const ws = WAVE_LIST[0].speed + (Math.min(weather.speedScale, 1.45) - 1.0) / 0.45 * 2.0;
           if (!b.slopeTarget) b.slopeTarget = alignToWaveSlope(b.blockX, b.blockZ, b.blockTime, weather);
           const carry = ws * Math.max(0, t - b.blockTime);
-          const tx = b.slopeTarget.x + WIND_DIR.x * carry;
-          const tz = b.slopeTarget.z + WIND_DIR.z * carry;
+          const dir = waveDirectionAt(b.blockTime);
+          const tx = b.slopeTarget.x + dir.x * carry;
+          const tz = b.slopeTarget.z + dir.z * carry;
           const surf = sampleWaveAtWorld(tx, tz, t, 2, weather.ampScale, weather.speedScale);
           // Use the total elapsed fraction for each substep; the final substep reaches u.
           const subU = duration > 0 ? Math.min(1, Math.max(0, (b.visualAge - dt + (k + 1) * h) / duration)) : 1;

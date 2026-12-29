@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createWaterUniforms, WATER_UNIFORM_GLSL } from "./waterArt.js";
-import { buildWaveGLSL, GLSL_SEABED_DEPTH, WIND_DIR, evalGerstnerDisplaced, sampleWaveAtWorld } from "./waves.js";
+import { buildWaveGLSL, GLSL_SEABED_DEPTH, WAVE_DIRECTION, waveDirectionAt, evalGerstnerDisplaced, sampleWaveAtWorld } from "./waves.js";
 
 export function createSea(scene) {
   const size = 190;
@@ -13,6 +13,7 @@ export function createSea(scene) {
   const uniforms = {
     ...createWaterUniforms(),
     uTime: { value: 0 },
+    uWaveDir: { value: new THREE.Vector2(WAVE_DIRECTION.x, WAVE_DIRECTION.z) },
     uAmpScale: { value: 1.0 },
     uSpeedScale: { value: 1.0 },
     uAmbientDark: { value: 0.0 },
@@ -81,7 +82,8 @@ export function createSea(scene) {
 
       ${GLSL_SEABED_DEPTH}
 
-      const vec2 WIND_DIR = vec2(${Number(WIND_DIR.x).toPrecision(9)}, ${Number(WIND_DIR.z).toPrecision(9)});
+      uniform vec2 uWaveDir;
+      #define WIND_DIR uWaveDir
 
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -385,6 +387,8 @@ export function createSea(scene) {
     gridStep,
     update(t, centerX, centerZ) {
       uniforms.uTime.value = t;
+      const dir = waveDirectionAt(t);
+      uniforms.uWaveDir.value.set(dir.x, dir.z);
       mesh.position.x = Math.round(centerX / gridStep) * gridStep;
       mesh.position.z = Math.round(centerZ / gridStep) * gridStep;
     },
@@ -450,6 +454,7 @@ export function runGpuJsWaveConsistencyTest(renderer, t = 12.345, ampScale = 1.0
   const verifyMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: t },
+      uWaveDir: { value: new THREE.Vector2(waveDirectionAt(t).x, waveDirectionAt(t).z) },
       uAmpScale: { value: ampScale },
       uSpeedScale: { value: speedScale },
       uPoints: { value: sampleVecs },

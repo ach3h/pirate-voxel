@@ -103,6 +103,98 @@ export function swellEnvelope(t) {
   return 0.72 + 1.68 * swellPulse(t);
 }
 
+
+// Tilt is measured from the screen's vertical axis for the wave propagation direction.
+export const WAVE_DIRECTION = {
+  x: WIND_DIR.x, z: WIND_DIR.z,
+  tiltDeg: PRIMARY_WAVE_ANGLE_DEG,
+  cycle: 0,
+  weather: "sunny",
+};
+
+const BASE_DIRECTIONS = WAVE_LIST.map(w => {
+  const a = Math.atan2(w.dirZ, w.dirX) - PRIMARY_WAVE_ANGLE_RAD;
+  return { c: Math.cos(a), s: Math.sin(a) };
+});
+
+let directionSeed = (Math.random() * 4294967296) >>> 0;
+const directionCache = new Map();
+let cachedCycle = NaN, cachedEntry = null;
+
+export function resetWaveDirections(seed = (Math.random() * 4294967296) >>> 0) {
+  directionSeed = seed >>> 0;
+  directionCache.clear();
+  cachedCycle = NaN;
+  cachedEntry = null;
+}
+
+export function setWaveWeather(weather) {
+  if (WAVE_DIRECTION.weather === weather) return;
+  WAVE_DIRECTION.weather = weather;
+  directionCache.clear();
+  cachedCycle = NaN;
+  cachedEntry = null;
+}
+
+export function waveCycleAt(t) {
+  // Change direction halfway between giant-wave peaks, when the swell is weakest.
+  const half = SWELL_ENVELOPE_PERIOD * 0.5;
+  return Math.floor((t - (SWELL_PEAK_TIME - half)) / SWELL_ENVELOPE_PERIOD);
+}
+
+function randomForCycle(cycle) {
+  let h = (directionSeed ^ Math.imul(cycle | 0, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+export function waveDirectionAt(t) {
+  const cycle = waveCycleAt(t);
+  if (cycle === cachedCycle && cachedEntry) return cachedEntry;
+  let entry = directionCache.get(cycle);
+  if (!entry) {
+    const r = randomForCycle(cycle);
+    const storm = WAVE_DIRECTION.weather === "storm";
+    const magnitude = Math.min(40, 20 + 20 * ((r * 2) % 1));
+    const tiltDeg = storm ? 35 : (r < 0.5 ? -magnitude : magnitude);
+    const tilt = tiltDeg * Math.PI / 180;
+    // Waves travel down the screen. The storm wave comes from the upper right.
+    const signed = storm ? -tilt : tilt;
+    const x = Math.sin(signed);
+    const z = Math.cos(signed);
+    entry = {
+      cycle, tiltDeg, x, z,
+      waves: BASE_DIRECTIONS.map(b => ({
+        dirX: x * b.c - z * b.s,
+        dirZ: z * b.c + x * b.s,
+      })),
+    };
+    if (directionCache.size > 128) directionCache.clear();
+    directionCache.set(cycle, entry);
+  }
+  cachedCycle = cycle;
+  cachedEntry = entry;
+  return entry;
+}
+
+// Current direction used by wind-dependent gameplay and rendering.
+export function syncWaveDirection(t) {
+  const d = waveDirectionAt(t);
+  WAVE_DIRECTION.x = d.x;
+  WAVE_DIRECTION.z = d.z;
+  WAVE_DIRECTION.tiltDeg = d.tiltDeg;
+  WAVE_DIRECTION.cycle = d.cycle;
+  WIND_DIR.x = d.x;
+  WIND_DIR.z = d.z;
+  for (let i = 0; i < WAVE_LIST.length; i++) {
+    WAVE_LIST[i].dirX = d.waves[i].dirX;
+    WAVE_LIST[i].dirZ = d.waves[i].dirZ;
+  }
+  return WAVE_DIRECTION;
+}
+
 export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.0) {
   let dx = 0.0;
   let dy = 0.0;
@@ -120,11 +212,12 @@ export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.
   const lift = 0.28 * pulse;
   const frontSharp = 0.42 * pulse;
 
+  const directions = waveDirectionAt(t).waves;
   for (let i = 0; i < WAVE_LIST.length; i++) {
     const w = WAVE_LIST[i];
     const k = TWO_PI / w.wavelength;
-    const dX = w.dirX;
-    const dZ = w.dirZ;
+    const dX = directions[i].dirX;
+    const dZ = directions[i].dirZ;
     let amp = w.amp * ampScale;
     let spd = w.speed * speedScale;
     if (w.boatFeel) {
@@ -224,7 +317,7 @@ export function sampleWaveAtWorld(wx, wz, t, iterations = 4, ampScale = 1.0, spe
 
 // Lightweight surface sampling for decorative wakes; gameplay sampling is unchanged.
 let wakePulse = 0;
-let wakeCacheT = NaN, wakeCacheAmp = NaN, wakeCacheSpeed = NaN;
+let wakeCacheT = NaN, wakeCacheAmp = NaN, wakeCacheSpeed = NaN, wakeCacheDirections = null;
 const wakeParams = WAVE_LIST.map(() => ({ k: 0, dx: 0, dz: 0, amp: 0, qa: 0, phase: 0 }));
 const wakeSurface = { x: 0, y: 0, z: 0, gx: 0, gz: 0, swellY: 0 };
 const wakeOut = { y: 0, gx: 0, gz: 0, swellY: 0 };
@@ -263,7 +356,9 @@ function evalWakeDisplacement(x, z) {
 }
 
 export function sampleWakeSurface(x, z, t, ampScale = 1, speedScale = 1) {
-  if (t !== wakeCacheT || ampScale !== wakeCacheAmp || speedScale !== wakeCacheSpeed) {
+  const directions=waveDirectionAt(t).waves;
+  if (t !== wakeCacheT || ampScale !== wakeCacheAmp || speedScale !== wakeCacheSpeed || directions !== wakeCacheDirections) {
+    wakeCacheDirections=directions;
     wakePulse=swellPulse(t);
     wakeCacheT=t; wakeCacheAmp=ampScale; wakeCacheSpeed=speedScale;
     for (let i=0;i<WAVE_LIST.length;i++) {
@@ -280,7 +375,7 @@ export function sampleWakeSurface(x, z, t, ampScale = 1, speedScale = 1) {
         spd=w.speed+(Math.min(speedScale,1.45)-1)/.45*2;
       }
       q.swell=w.isSwell;
-      q.k=TWO_PI/w.wavelength;q.dx=w.dirX;q.dz=w.dirZ;
+      q.k=TWO_PI/w.wavelength;q.dx=directions[i].dirX;q.dz=directions[i].dirZ;
       q.amp=amp;q.qa=w.steepness*amp*(w.isSwell?(1+0.35*wakePulse)/swellEnvelope(t):1);q.phase=w.phase-q.k*spd*t;
     }
   }
@@ -329,7 +424,10 @@ export function buildWaveGLSL() {
     body += `
   {
     const float k = ${f(k)};
-    const vec2 dir = vec2(${f(w.dirX)}, ${f(w.dirZ)});
+    const vec2 baseDir = vec2(${f(BASE_DIRECTIONS[i].c)}, ${f(BASE_DIRECTIONS[i].s)});
+    vec2 dir = vec2(
+      uWaveDir.x * baseDir.x - uWaveDir.y * baseDir.y,
+      uWaveDir.y * baseDir.x + uWaveDir.x * baseDir.y);
     ${w.boatFeel
       ? "float amp = ampScale <= 1.0 ? 0.8 * ampScale : ampScale <= 1.28 ? 0.8 + 0.3 * (ampScale - 1.0) / 0.28 : 1.1 + 0.3 * (ampScale - 1.28) / 0.27;"
       : "float amp = " + f(w.amp) + " * ampScale;"}
@@ -371,7 +469,8 @@ export function buildWaveGLSL() {
   });
 
   return `
-const vec2 PRIMARY_WIND_DIR = vec2(${f(WIND_DIR.x)}, ${f(WIND_DIR.z)});
+uniform vec2 uWaveDir;
+#define PRIMARY_WIND_DIR uWaveDir
 
 struct WaveSample {
   vec3 disp;
@@ -425,3 +524,5 @@ float getSeabedY(vec2 p) {
   return clamp(base + shoal1 + shoal2 + shoal3 + ripples, -10.5, -1.25);
 }
 `;
+
+syncWaveDirection(0);

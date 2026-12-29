@@ -2,7 +2,7 @@ import { nearestOnHull, obstacleCircles } from "./hullCollision.js";
 import * as THREE from "three";
 import { audio } from "./audio.js";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
-import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR, swellPulse, buildWaveGLSL } from "./waves.js";
+import { sampleWaveAtWorld, sampleWakeSurface, getSeabedY, WIND_DIR, swellPulse, buildWaveGLSL, waveDirectionAt } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -159,7 +159,7 @@ function createSeabedShadow(scene, halfLen = 4.5, halfBeam = 1.8) {
  */
 let lanternWaveGLSL = null;
 function createLanternWaterGlow(scene, radius = 9.0) {
-  const uniforms = { uIntensity: { value: 0.0 }, uTime: { value: 0 }, uDown: { value: new THREE.Vector2(0, 1) }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 18.4 }, uAmpScale: { value: 1 }, uSpeedScale: { value: 1 } };
+  const uniforms = { uIntensity: { value: 0.0 }, uTime: { value: 0 }, uDown: { value: new THREE.Vector2(0, 1) }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 18.4 }, uAmpScale: { value: 1 }, uSpeedScale: { value: 1 }, uWaveDir: { value: new THREE.Vector2(1, 0) } };
   if (!lanternWaveGLSL) lanternWaveGLSL = buildWaveGLSL();
   const additive = {
     transparent: true,
@@ -250,6 +250,8 @@ function createLanternWaterGlow(scene, radius = 9.0) {
     // Camera up projected onto the water plane; its opposite points down the screen.
     uniforms.uDown.value.set(-e[4], -e[6]).normalize();
     uniforms.uCenter.value.set(mesh.position.x, mesh.position.z);
+    const dir = waveDirectionAt(uniforms.uTime.value);
+    uniforms.uWaveDir.value.set(dir.x, dir.z);
   };
   scene.add(mesh);
 

@@ -27,7 +27,7 @@ let pendingResultTime = 0;
 function addShake(amount) {
   if (!inTitle) shakeTrauma = Math.min(1.0, Math.max(shakeTrauma, amount));
 }
-import { WORLD_SCALE, WIND_DIR, PRIMARY_WAVE_ANGLE_DEG, sampleWaveAtWorld } from "./waves.js";
+import { WORLD_SCALE, WIND_DIR, sampleWaveAtWorld, syncWaveDirection, setWaveWeather, resetWaveDirections } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -348,6 +348,8 @@ let currentWeather = WEATHER_CONFIGS.sunny;
 
 function setWeather(id) {
   currentWeather = WEATHER_CONFIGS[id] || WEATHER_CONFIGS.sunny;
+  setWaveWeather(currentWeather.id);
+  syncWaveDirection(simTime);
   sea.uniforms.uAmpScale.value = currentWeather.ampScale;
   sea.uniforms.uSpeedScale.value = currentWeather.speedScale;
   sea.uniforms.uAmbientDark.value = currentWeather.ambientDark;
@@ -602,6 +604,8 @@ function autoHarpoon() {
   return harpoon.fire(playerShip, tx, tz);
 }
 function startGame() {
+  resetWaveDirections();
+  syncWaveDirection(simTime);
   audio.unlock();
   inTitle = false;
   helpOpen = false;
@@ -858,6 +862,7 @@ if (verifyBtn) verifyBtn.addEventListener("click", () => {
 // --- Main Simulation Step ---
 function stepSimulation(dt, manualInput = null) {
   simTime += dt;
+  syncWaveDirection(simTime);
   const touch = ui?.touchState;
   const input = manualInput || {
     left: keys.has("KeyA") || keys.has("ArrowLeft") || Boolean(touch?.left),
@@ -932,11 +937,16 @@ function stepSimulation(dt, manualInput = null) {
 }
 
 pixelPass.beforeRender.push(
+  () => {
+    const d = syncWaveDirection(simTime);
+    sea.uniforms.uWaveDir.value.set(d.x, d.z);
+  },
   (cam) => sea.fitToCamera(cam),
   (cam) => seabed.cull(cam)
 );
 
 function renderFrame() {
+  syncWaveDirection(simTime);
   if (ui && (inTitle || activeMode !== "play" || isEnded() || playerShip.dead || playerShip.sinking))
     aimPreview.lines.visible = false;
   pixelPass.render(scene, camera);
@@ -988,7 +998,7 @@ const api = {
   setHelp,
   getMatchStats,
   get viewState() { return { inTitle, helpOpen, paused, shakeTrauma, pendingResult: Boolean(pendingResult), simTime }; },
-  setTime(t) { simTime = t; },
+  setTime(t) { simTime = t; syncWaveDirection(t); },
   setHudVisible(visible) {
     const hud = document.getElementById("r1-hud");
     if (hud) hud.classList.toggle("hidden", !visible);
