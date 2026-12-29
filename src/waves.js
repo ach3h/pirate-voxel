@@ -4,54 +4,67 @@
 
 export const WORLD_SCALE = 0.1;
 
-// Wave parameter table (in Three.js units; multiply by 10 for world pixels)
-// Waves 0..2 are primary swells (isSwell = true -> used for cannonball blocking in R3).
-// Wave 0 + Wave 1 form an asymmetric primary mega-swell (steep front face, gentle back slope).
-// Wave 2 is a secondary long cross-swell for natural modulation.
-// Waves 3..5 are fine surface ripples (visual only, isSwell = false).
+// Primary wave / wind direction parameter (radians, 0 = +X east, negative = toward north-east).
+// At -15 deg, dir = (cos(-15°), sin(-15°)) = (0.96593, -0.25882),
+// so the wave crest line (x*0.96593 - z*0.25882 = const) is nearly vertical and tilted ~15° toward top-left.
+export const PRIMARY_WAVE_ANGLE_DEG = -15.0;
+export const PRIMARY_WAVE_ANGLE_RAD = (PRIMARY_WAVE_ANGLE_DEG * Math.PI) / 180.0;
+
+function dirFromAngle(rad) {
+  return { dirX: Math.cos(rad), dirZ: Math.sin(rad) };
+}
+
+const primaryDir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD);
+const crossDir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 0.88); // ~-65 deg cross swell
+const chop1Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD + 0.42);
+const chop2Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD + 1.85);
+const chop3Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 1.35);
+
+export const WIND_DIR = { x: primaryDir.dirX, z: primaryDir.dirZ };
+
 export const WAVE_LIST = [
   // Primary mega-swell #1 (wavelength 122 u = 1220 world px -> 0..1 giant wall per screen)
   {
-    dirX: 0.96126, dirZ: 0.27564, // ~16 deg, rolling left-to-right slightly downward (matches ref 08)
+    dirX: primaryDir.dirX, dirZ: primaryDir.dirZ,
     amp: 2.35,
     wavelength: 122.0,
     steepness: 0.56,
     speed: 10.5,
     phase: 0.0,
-    warpAmp1: 1.05, warpFreq1: 0.042, warpPhase1: 0.6,
-    warpAmp2: 0.55, warpFreq2: 0.089, warpPhase2: -1.3,
+    warpAmp1: 0.88, warpFreq1: 0.044, warpPhase1: 0.5,
+    warpAmp2: 0.44, warpFreq2: 0.092, warpPhase2: -1.2,
     isSwell: true,
   },
   // 2nd harmonic of primary mega-swell #1 -> steepens front face & flattens back trough
   {
-    dirX: 0.96126, dirZ: 0.27564,
+    dirX: primaryDir.dirX, dirZ: primaryDir.dirZ,
     amp: 0.52,
     wavelength: 61.0,
     steepness: 0.26,
-    speed: 10.5, // phase-locked to primary swell
+    speed: 10.5,
     phase: -0.78,
-    warpAmp1: 2.10, warpFreq1: 0.042, warpPhase1: 0.6,
-    warpAmp2: 1.10, warpFreq2: 0.089, warpPhase2: -1.3,
+    warpAmp1: 1.76, warpFreq1: 0.044, warpPhase1: 0.5,
+    warpAmp2: 0.88, warpFreq2: 0.092, warpPhase2: -1.2,
     isSwell: true,
   },
   // Secondary sparse cross-swell (wavelength 96 u = 960 world px)
   {
-    dirX: 0.68200, dirZ: -0.73135,
-    amp: 0.62,
+    dirX: crossDir.dirX, dirZ: crossDir.dirZ,
+    amp: 0.55,
     wavelength: 96.0,
-    steepness: 0.24,
+    steepness: 0.22,
     speed: 8.2,
     phase: 1.7,
-    warpAmp1: 0.65, warpFreq1: 0.036, warpPhase1: -0.4,
-    warpAmp2: 0.30, warpFreq2: 0.075, warpPhase2: 2.1,
+    warpAmp1: 0.55, warpFreq1: 0.036, warpPhase1: -0.4,
+    warpAmp2: 0.25, warpFreq2: 0.075, warpPhase2: 2.1,
     isSwell: true,
   },
   // Fine visual chop #1
   {
-    dirX: 0.84805, dirZ: 0.52992,
-    amp: 0.14,
+    dirX: chop1Dir.dirX, dirZ: chop1Dir.dirZ,
+    amp: 0.13,
     wavelength: 21.0,
-    steepness: 0.16,
+    steepness: 0.15,
     speed: 5.4,
     phase: 0.4,
     warpAmp1: 0.0, warpFreq1: 0.0, warpPhase1: 0.0,
@@ -60,10 +73,10 @@ export const WAVE_LIST = [
   },
   // Fine visual chop #2
   {
-    dirX: -0.42262, dirZ: 0.90631,
-    amp: 0.11,
+    dirX: chop2Dir.dirX, dirZ: chop2Dir.dirZ,
+    amp: 0.10,
     wavelength: 15.5,
-    steepness: 0.14,
+    steepness: 0.13,
     speed: 4.7,
     phase: 2.2,
     warpAmp1: 0.0, warpFreq1: 0.0, warpPhase1: 0.0,
@@ -72,10 +85,10 @@ export const WAVE_LIST = [
   },
   // Fine visual chop #3
   {
-    dirX: 0.25882, dirZ: -0.96593,
+    dirX: chop3Dir.dirX, dirZ: chop3Dir.dirZ,
     amp: 0.07,
     wavelength: 10.2,
-    steepness: 0.12,
+    steepness: 0.11,
     speed: 3.9,
     phase: -1.1,
     warpAmp1: 0.0, warpFreq1: 0.0, warpPhase1: 0.0,
@@ -97,6 +110,7 @@ export function evalGerstnerDisplaced(x0, z0, t) {
 
   let primaryCrest = 0.0;
   let primaryFrontSlope = 0.0;
+  let primaryTheta = 0.0;
 
   for (let i = 0; i < WAVE_LIST.length; i++) {
     const w = WAVE_LIST[i];
@@ -140,6 +154,7 @@ export function evalGerstnerDisplaced(x0, z0, t) {
     if (i === 0) {
       primaryCrest += Math.max(0.0, c);
       primaryFrontSlope += s;
+      primaryTheta = theta;
     } else if (i === 1) {
       primaryCrest += 0.35 * Math.max(0.0, c);
       primaryFrontSlope += 0.45 * s;
@@ -166,6 +181,7 @@ export function evalGerstnerDisplaced(x0, z0, t) {
     nz,
     crest: primaryCrest,
     frontSlope: primaryFrontSlope,
+    primaryTheta,
   };
 }
 
@@ -185,24 +201,27 @@ export function getSeabedY(x, z) {
   const n1 = Math.sin(x * 0.035 + 0.4) * Math.cos(z * 0.032 - 0.5);
   const n2 = Math.sin((x * 0.068 - z * 0.052) + 1.2) * 0.5;
   const n3 = Math.cos((x * 0.13 + z * 0.11) - 0.8) * 0.25;
-  const base = -5.6 + (n1 + n2 + n3) * 2.1;
+  const base = -5.8 + (n1 + n2 + n3) * 2.1;
 
-  const dx1 = (x + 60.0) * 0.034;
-  const dz1 = (z - 0.0) * 0.040;
-  const shoal1 = 3.9 * Math.exp(-(dx1 * dx1 + dz1 * dz1));
+  // Shallow shoal #1 at (-60, 0) — lush shallow reef & manta ray area (Ref 03)
+  const dx1 = (x + 60.0) * 0.036;
+  const dz1 = (z - 0.0) * 0.042;
+  const shoal1 = 4.4 * Math.exp(-(dx1 * dx1 + dz1 * dz1));
 
+  // Shallow shoal #2 at (-16, -14) — upper-left reef behind mega-wave (Ref 08)
   const dx2 = (x + 16.0) * 0.055;
   const dz2 = (z + 14.0) * 0.055;
-  const shoal2 = 3.6 * Math.exp(-(dx2 * dx2 + dz2 * dz2));
+  const shoal2 = 3.9 * Math.exp(-(dx2 * dx2 + dz2 * dz2));
 
-  const dx3 = (x - 20.0) * 0.052;
-  const dz3 = (z - 13.0) * 0.058;
-  const shoal3 = 3.5 * Math.exp(-(dx3 * dx3 + dz3 * dz3));
+  // Shallow shoal #3 at (+22, +14) — lower-right sandy flat (Ref 08)
+  const dx3 = (x - 22.0) * 0.052;
+  const dz3 = (z - 14.0) * 0.058;
+  const shoal3 = 3.8 * Math.exp(-(dx3 * dx3 + dz3 * dz3));
 
-  const ripples = 0.16 * Math.sin(x * 0.28 + z * 0.18 + Math.sin(z * 0.09) * 1.6);
+  const ripples = 0.14 * Math.sin(x * 0.28 + z * 0.18 + Math.sin(z * 0.09) * 1.6);
 
   const y = base + shoal1 + shoal2 + shoal3 + ripples;
-  return Math.max(-10.5, Math.min(-1.35, y));
+  return Math.max(-10.5, Math.min(-1.25, y));
 }
 
 export function buildWaveGLSL() {
@@ -246,18 +265,21 @@ export function buildWaveGLSL() {
     tz.x += -dir.x * qa * c * dThetaDz;
     tz.y += -amp * s * dThetaDz;
     tz.z += -dir.y * qa * c * dThetaDz;
-    ${i === 0 ? "crest += max(0.0, c); frontSlope += s;" : ""}
+    ${i === 0 ? "crest += max(0.0, c); frontSlope += s; primaryTheta = theta;" : ""}
     ${i === 1 ? "crest += 0.35 * max(0.0, c); frontSlope += 0.45 * s;" : ""}
   }`;
   });
 
   return `
+const vec2 PRIMARY_WIND_DIR = vec2(${f(WIND_DIR.x)}, ${f(WIND_DIR.z)});
+
 struct WaveSample {
   vec3 disp;
   vec3 normal;
   float swellY;
   float crest;
   float frontSlope;
+  float primaryTheta;
 };
 
 WaveSample evalGerstnerDisplaced(vec2 p0, float t) {
@@ -267,6 +289,7 @@ WaveSample evalGerstnerDisplaced(vec2 p0, float t) {
   vec3 tz = vec3(0.0, 0.0, 1.0);
   float crest = 0.0;
   float frontSlope = 0.0;
+  float primaryTheta = 0.0;
   ${body}
   WaveSample ws;
   ws.disp = disp;
@@ -274,6 +297,7 @@ WaveSample evalGerstnerDisplaced(vec2 p0, float t) {
   ws.swellY = swellY;
   ws.crest = crest;
   ws.frontSlope = frontSlope;
+  ws.primaryTheta = primaryTheta;
   return ws;
 }
 `;
@@ -284,18 +308,18 @@ float getSeabedY(vec2 p) {
   float n1 = sin(p.x * 0.035 + 0.4) * cos(p.y * 0.032 - 0.5);
   float n2 = sin((p.x * 0.068 - p.y * 0.052) + 1.2) * 0.5;
   float n3 = cos((p.x * 0.13 + p.y * 0.11) - 0.8) * 0.25;
-  float base = -5.6 + (n1 + n2 + n3) * 2.1;
+  float base = -5.8 + (n1 + n2 + n3) * 2.1;
 
-  vec2 d1 = vec2((p.x + 60.0) * 0.034, (p.y - 0.0) * 0.040);
-  float shoal1 = 3.9 * exp(-dot(d1, d1));
+  vec2 d1 = vec2((p.x + 60.0) * 0.036, (p.y - 0.0) * 0.042);
+  float shoal1 = 4.4 * exp(-dot(d1, d1));
 
   vec2 d2 = vec2((p.x + 16.0) * 0.055, (p.y + 14.0) * 0.055);
-  float shoal2 = 3.6 * exp(-dot(d2, d2));
+  float shoal2 = 3.9 * exp(-dot(d2, d2));
 
-  vec2 d3 = vec2((p.x - 20.0) * 0.052, (p.y - 13.0) * 0.058);
-  float shoal3 = 3.5 * exp(-dot(d3, d3));
+  vec2 d3 = vec2((p.x - 22.0) * 0.052, (p.y - 14.0) * 0.058);
+  float shoal3 = 3.8 * exp(-dot(d3, d3));
 
-  float ripples = 0.16 * sin(p.x * 0.28 + p.y * 0.18 + sin(p.y * 0.09) * 1.6);
-  return clamp(base + shoal1 + shoal2 + shoal3 + ripples, -10.5, -1.35);
+  float ripples = 0.14 * sin(p.x * 0.28 + p.y * 0.18 + sin(p.y * 0.09) * 1.6);
+  return clamp(base + shoal1 + shoal2 + shoal3 + ripples, -10.5, -1.25);
 }
 `;
