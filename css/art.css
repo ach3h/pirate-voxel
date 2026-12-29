@@ -1,0 +1,99 @@
+
+/* 480×360 逻辑画布，最近邻放大 */
+#game { position:absolute; inset:auto; max-width:none; }
+#hud { right:auto; bottom:auto; }
+#game.pixelated, .hud-portrait, .map-btn img, #compass { image-rendering:pixelated; }
+
+.hp-frame.art-health {
+  width:calc(318px * var(--ui-scale,1));
+  height:calc(36px * var(--ui-scale,1));
+  padding:0; border:0; background:none; box-shadow:0 3px 6px rgba(0,0,0,.4);
+}
+#hp-art { display:block; width:100%; height:100%; image-rendering:pixelated; }
+.hud-lower-left { display:flex; align-items:flex-start; gap:6px; }
+.hud-portrait { width:calc(56px * var(--ui-scale,1)); height:calc(56px * var(--ui-scale,1)); }
+.hud-lower-left .sub-bars { display:flex; flex-direction:column; align-items:flex-start; gap:4px; max-width:calc(100vw - 130px); }
+
+.cannon-badge.favorable { box-shadow:0 0 9px rgba(125,235,220,.85); }
+.cannon-badge.denied { animation:denied .3s ease; }
+@keyframes denied { 0%,100% { background:rgba(16,26,38,.82); } 40% { background:rgba(170,45,35,.95); } }
+
+#compass { width:calc(96px * var(--ui-scale,1)); height:calc(96px * var(--ui-scale,1)); image-rendering:pixelated; }
+.sail-indicator { min-width:64px; justify-content:center; padding:6px; }
+.sail-bars { display:flex; gap:3px; align-items:flex-end; height:22px; }
+.sail-bars i { display:block; width:12px; background:rgba(255,255,255,.16); border:1px solid #8c6a43; }
+.sail-bars i:nth-child(1) { height:8px; }
+.sail-bars i:nth-child(2) { height:15px; }
+.sail-bars i:nth-child(3) { height:22px; }
+.sail-bars i.active { background:#f1d39c; }
+.sail-speed { font-size:10px; color:#c9d5d8; }
+
+.hud-br { right:calc(76px * var(--ui-scale,1)); bottom:16px; }
+.map-btn {
+  position:absolute; right:16px; bottom:16px; pointer-events:auto;
+  width:calc(52px * var(--ui-scale,1)); height:calc(52px * var(--ui-scale,1));
+  border:0; background:none; color:#f4ead5; cursor:pointer;
+}
+.map-btn img { width:100%; height:100%; display:block; }
+#minimap {
+  position:absolute; right:16px; bottom:calc(80px + 24px * var(--ui-scale,1));
+  width:160px; height:160px; border:2px solid #8e5031; image-rendering:pixelated;
+}
+.weapon-btn {
+  position:absolute; right:calc(76px * var(--ui-scale,1)); bottom:70px;
+  pointer-events:auto; background:rgba(16,26,38,.85); color:#f4ead5;
+  border:1px solid #8e5031; padding:4px 8px; font:11px ui-monospace,monospace; cursor:pointer;
+}
+#battle-banner {
+  position:absolute; top:18%; left:50%; transform:translateX(-50%);
+  text-align:center; white-space:nowrap; padding:8px 18px;
+  background:linear-gradient(90deg,transparent,rgba(5,20,32,.7),transparent);
+  text-shadow:1px 2px 2px #000;
+}
+#banner-title { font-size:21px; font-weight:700; color:#ffe4ac; }
+#banner-text { font-size:12px; margin-top:3px; }
+#debug-panel {
+  position:absolute; left:16px; top:42%; padding:8px;
+  background:rgba(0,0,0,.72); color:#d1fae5; font:11px/1.4 monospace;
+  white-space:pre; pointer-events:none;
+}
+.modal-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.modal-card { max-height:calc(100vh - 32px); overflow:auto; }
+
+
+.hidden { display:none !important; }
+
+.map-btn { display:block; }
+.map-label {
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  color:#f4ead5; font:700 11px ui-monospace,monospace; pointer-events:none;
+}
+#remaining-count:empty { display:none; }
+
+@media (max-width:1050px) {
+  .hud-tr { gap:3px; }
+  .hud-tr .stat-pill, .hud-tr .hud-btn { padding:3px 5px; font-size:11px; white-space:nowrap; }
+}
+@media (hover:none) and (pointer:coarse), (max-width:820px) {
+  .hud-br { display:none; }
+  .hud-tl { top:8px; left:8px; gap:5px; }
+  .hp-frame.art-health { width:230px; height:26px; }
+  .hud-tr {
+    top:auto; bottom:auto; left:auto; right:8px; top:78px;
+    max-width:calc(100% - 16px); flex-wrap:wrap; justify-content:flex-end;
+  }
+  .map-btn { bottom:auto; top:145px; right:8px; }
+  #minimap { top:145px; bottom:auto; right:64px; }
+  .weapon-btn { right:auto; left:50%; bottom:8px; transform:translateX(-50%); }
+  #compass { width:64px; height:64px; }
+  #battle-banner { top:32%; white-space:normal; width:80%; }
+}
+@media (max-width:480px) {
+  .hud-tr { top:132px; left:8px; justify-content:flex-start; }
+  .map-btn { top:auto; bottom:150px; }
+  #minimap { top:auto; bottom:150px; right:62px; }
+}
+
+@media (max-width:480px) {
+ .weapon-btn { left:auto; right:66px; bottom:160px; transform:none; }
+}

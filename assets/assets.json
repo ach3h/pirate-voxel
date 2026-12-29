@@ -1,0 +1,621 @@
+{
+ "project": "pirate-voxel",
+ "logical_resolution": [
+  480,
+  360
+ ],
+ "display_scale": 2,
+ "palette": {
+  "hull_dark": "#3f2414",
+  "hull_shade": "#5a3219",
+  "hull": "#75482e",
+  "hull_light": "#8f5a33",
+  "plank_dark": "#5e3a20",
+  "trim": "#c9a04e",
+  "trim_light": "#f0cf72",
+  "outline": "#2a170c",
+  "deck_dark": "#8a5a2b",
+  "deck": "#b8823f",
+  "deck_light": "#d09a4e",
+  "deck_line": "#7a4c24",
+  "mast": "#5a3620",
+  "mast_light": "#7d4e2c",
+  "yard": "#6b4226",
+  "sail_white": "#fbf6ea",
+  "sail_shade": "#e6d8c4",
+  "sail_dark": "#c9b69e",
+  "sail_red": "#d8262f",
+  "sail_red_dk": "#a31d28",
+  "sail_black": "#2b2530",
+  "sail_black_l": "#3d3544",
+  "emblem": "#e8e2d4",
+  "flag_black": "#23202a",
+  "flag_red": "#c8202c",
+  "flag_white": "#f4efe2",
+  "cannon": "#1e1c22",
+  "window": "#f2c14e",
+  "window_dk": "#3b2a1a",
+  "rope": "#3a2818",
+  "lantern": "#ffd27a",
+  "foam": "#e8fbff"
+ },
+ "sea_palette": {
+  "shallow_hi": "#5fd3df",
+  "shallow": "#2fc0cf",
+  "shallow_mid": "#1cb0c2",
+  "shallow_lo": "#12a6bb",
+  "shallow_pale": "#4bb6ae",
+  "mid": "#1a8fb0",
+  "deep_light": "#3492bd",
+  "deep": "#1070aa",
+  "deep_mid": "#0b5a99",
+  "deep_dark": "#084681",
+  "deep_abyss": "#063a70",
+  "coral_sand": "#84d3b3",
+  "coral_light": "#a6e0bf",
+  "coral": "#5fbfa0",
+  "coral_dark": "#2a96ac",
+  "reef_shadow": "#3f8f95",
+  "rock": "#4f8a86",
+  "foam": "#e6fcff",
+  "foam_mid": "#b4f1f2",
+  "foam_edge": "#94ebe9",
+  "caustic": "#8fe6ea"
+ },
+ "night_palette": {
+  "shallow_hi": "#2b6274",
+  "shallow": "#22536a",
+  "shallow_mid": "#1d4a60",
+  "shallow_lo": "#1a3f4e",
+  "shallow_pale": "#234f5c",
+  "mid": "#173a50",
+  "deep_light": "#1a3a58",
+  "deep": "#132f4c",
+  "deep_mid": "#0f2642",
+  "deep_dark": "#0c1e38",
+  "deep_abyss": "#070922",
+  "coral_sand": "#2f5f66",
+  "coral_light": "#3a6e70",
+  "coral": "#284f5a",
+  "coral_dark": "#1c3e50",
+  "reef_shadow": "#1a3848",
+  "rock": "#1e3c48",
+  "foam": "#9fc6d8",
+  "foam_mid": "#6f9cb4",
+  "foam_edge": "#4f7e9a",
+  "caustic": "#3a7088"
+ },
+ "ships": {
+  "ship_player": {
+   "name": "ship_player",
+   "slice_w": 72,
+   "slice_h": 72,
+   "layers": 48,
+   "strip": "ship_player_strip.png",
+   "strip_size": [
+    3456,
+    72
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_player_slices/",
+   "voxels_per_layer": [
+    612,
+    612,
+    612,
+    612,
+    612,
+    612,
+    612,
+    239,
+    172,
+    159,
+    27,
+    3,
+    3,
+    53,
+    72,
+    65,
+    91,
+    111,
+    119,
+    127,
+    125,
+    119,
+    117,
+    99,
+    85,
+    84,
+    69,
+    58,
+    68,
+    70,
+    73,
+    73,
+    81,
+    75,
+    74,
+    54,
+    59,
+    34,
+    35,
+    18,
+    22,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0
+   ],
+   "title": "玩家船·三桅帆船",
+   "anchor": [
+    36.0,
+    36.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 6,
+   "hull_length_voxels": 46,
+   "beam_voxels": 17,
+   "mast_count": 3,
+   "content_bbox": {
+    "x": [
+     10,
+     64
+    ],
+    "y": [
+     22,
+     50
+    ],
+    "z": [
+     0,
+     44
+    ]
+   },
+   "foam": "ship_player_foam.png",
+   "shadow": "ship_player_shadow.png",
+   "voxels": "ship_player_voxels.npy",
+   "sail_style": "stripes",
+   "preview": "ships/preview/ship_player_angles.png"
+  },
+  "ship_enemy_sloop": {
+   "name": "ship_enemy_sloop",
+   "slice_w": 48,
+   "slice_h": 48,
+   "layers": 32,
+   "strip": "ship_enemy_sloop_strip.png",
+   "strip_size": [
+    1536,
+    48
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_enemy_sloop_slices/",
+   "voxels_per_layer": [
+    236,
+    236,
+    236,
+    236,
+    236,
+    97,
+    47,
+    43,
+    13,
+    22,
+    17,
+    17,
+    25,
+    29,
+    33,
+    33,
+    33,
+    33,
+    33,
+    33,
+    29,
+    25,
+    17,
+    17,
+    22,
+    1,
+    5,
+    3,
+    5,
+    1,
+    0,
+    0
+   ],
+   "title": "敌船·小型单桅快船",
+   "anchor": [
+    24.0,
+    24.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 4,
+   "hull_length_voxels": 28,
+   "beam_voxels": 11,
+   "mast_count": 1,
+   "content_bbox": {
+    "x": [
+     8,
+     41
+    ],
+    "y": [
+     14,
+     34
+    ],
+    "z": [
+     0,
+     29
+    ]
+   },
+   "foam": "ship_enemy_sloop_foam.png",
+   "shadow": "ship_enemy_sloop_shadow.png",
+   "voxels": "ship_enemy_sloop_voxels.npy",
+   "sail_style": "plain",
+   "preview": "ships/preview/ship_enemy_sloop_angles.png"
+  },
+  "ship_enemy_brig": {
+   "name": "ship_enemy_brig",
+   "slice_w": 64,
+   "slice_h": 64,
+   "layers": 40,
+   "strip": "ship_enemy_brig_strip.png",
+   "strip_size": [
+    2560,
+    64
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_enemy_brig_slices/",
+   "voxels_per_layer": [
+    422,
+    422,
+    422,
+    422,
+    422,
+    422,
+    172,
+    113,
+    102,
+    21,
+    2,
+    50,
+    36,
+    38,
+    62,
+    68,
+    72,
+    72,
+    70,
+    68,
+    54,
+    48,
+    43,
+    39,
+    39,
+    43,
+    40,
+    50,
+    50,
+    40,
+    47,
+    24,
+    14,
+    20,
+    6,
+    6,
+    6,
+    1,
+    0,
+    0
+   ],
+   "title": "敌船·中型双桅船",
+   "anchor": [
+    32.0,
+    32.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 5,
+   "hull_length_voxels": 38,
+   "beam_voxels": 14,
+   "mast_count": 2,
+   "content_bbox": {
+    "x": [
+     11,
+     55
+    ],
+    "y": [
+     20,
+     44
+    ],
+    "z": [
+     0,
+     37
+    ]
+   },
+   "foam": "ship_enemy_brig_foam.png",
+   "shadow": "ship_enemy_brig_shadow.png",
+   "voxels": "ship_enemy_brig_voxels.npy",
+   "sail_style": "cross",
+   "preview": "ships/preview/ship_enemy_brig_angles.png"
+  },
+  "ship_enemy_warship": {
+   "name": "ship_enemy_warship",
+   "slice_w": 80,
+   "slice_h": 80,
+   "layers": 52,
+   "strip": "ship_enemy_warship_strip.png",
+   "strip_size": [
+    4160,
+    80
+   ],
+   "strip_layout": "horizontal, layer 0 (bottom) leftmost",
+   "slices_dir": "ship_enemy_warship_slices/",
+   "voxels_per_layer": [
+    880,
+    880,
+    880,
+    880,
+    880,
+    880,
+    880,
+    880,
+    336,
+    261,
+    232,
+    35,
+    3,
+    3,
+    57,
+    80,
+    73,
+    101,
+    121,
+    133,
+    141,
+    141,
+    135,
+    131,
+    111,
+    97,
+    98,
+    89,
+    64,
+    65,
+    82,
+    86,
+    81,
+    79,
+    85,
+    79,
+    78,
+    53,
+    60,
+    38,
+    36,
+    31,
+    30,
+    19,
+    32,
+    8,
+    6,
+    6,
+    8,
+    1,
+    0,
+    0
+   ],
+   "title": "敌船·大型三桅黑帆海盗船",
+   "anchor": [
+    40.0,
+    40.0
+   ],
+   "anchor_note": "切片中心；船体几何中心近似位于此处",
+   "bow_direction_deg0": "+x（切片图向右）",
+   "waterline_layer": 0,
+   "deck_layer": 7,
+   "hull_length_voxels": 56,
+   "beam_voxels": 20,
+   "mast_count": 3,
+   "content_bbox": {
+    "x": [
+     8,
+     73
+    ],
+    "y": [
+     24,
+     56
+    ],
+    "z": [
+     0,
+     49
+    ]
+   },
+   "foam": "ship_enemy_warship_foam.png",
+   "shadow": "ship_enemy_warship_shadow.png",
+   "voxels": "ship_enemy_warship_voxels.npy",
+   "sail_style": "black",
+   "preview": "ships/preview/ship_enemy_warship_angles.png"
+  }
+ },
+ "sea": {
+  "day": "sea/sea_day_480x360.png",
+  "night": "sea/sea_night_480x360.png",
+  "depth": "sea/sea_depth_480x360.png",
+  "tiles": [
+   "sea/sea_shallow_tile_128.png",
+   "sea/sea_deep_tile_128.png"
+  ],
+  "reefs": [
+   "sea/reef_1.png",
+   "sea/reef_2.png",
+   "sea/reef_3.png"
+  ],
+  "note": "示例海面为整屏烘焙图；运行时建议用 shader/噪声按深度场混合，见 docs/art-spec.md"
+ },
+ "fx": {
+  "fx_muzzle_flash": {
+   "file": "fx/fx_muzzle_flash.png",
+   "frames": 4,
+   "frame_w": 16,
+   "frame_h": 12,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "炮口火光，向右喷射，锚点在左侧炮口"
+  },
+  "fx_cannon_smoke": {
+   "file": "fx/fx_cannon_smoke.png",
+   "frames": 6,
+   "frame_w": 32,
+   "frame_h": 32,
+   "layout": "horizontal",
+   "fps": 12,
+   "note": "炮烟，从左向右扩散"
+  },
+  "fx_explosion": {
+   "file": "fx/fx_explosion.png",
+   "frames": 8,
+   "frame_w": 48,
+   "frame_h": 48,
+   "layout": "horizontal",
+   "fps": 10,
+   "note": "爆炸：火球到黑烟"
+  },
+  "fx_fire": {
+   "file": "fx/fx_fire.png",
+   "frames": 4,
+   "frame_w": 16,
+   "frame_h": 20,
+   "layout": "horizontal",
+   "fps": 8,
+   "note": "船上火焰循环"
+  },
+  "fx_splash": {
+   "file": "fx/fx_splash.png",
+   "frames": 5,
+   "frame_w": 24,
+   "frame_h": 24,
+   "layout": "horizontal",
+   "fps": 10,
+   "note": "炮弹落水水花"
+  },
+  "fx_lightning": {
+   "file": "fx/fx_lightning.png",
+   "frames": 3,
+   "frame_w": 48,
+   "frame_h": 96,
+   "layout": "horizontal",
+   "fps": 6,
+   "note": "闪电，第3帧为余辉"
+  },
+  "fx_wake": {
+   "file": "fx/fx_wake.png",
+   "frames": 3,
+   "frame_w": 48,
+   "frame_h": 64,
+   "layout": "horizontal",
+   "fps": 8,
+   "note": "船尾尾迹，船尾在顶部中央，向画面下方延伸（需随航向旋转 180° 对齐）"
+  },
+  "fx_wave_crest": {
+   "file": "fx/fx_wave_crest.png",
+   "frames": 4,
+   "frame_w": 32,
+   "frame_h": 12,
+   "layout": "horizontal",
+   "fps": 6,
+   "note": "浪峰白沫循环"
+  },
+  "fx_rain_tile": {
+   "file": "fx/fx_rain_tile_64.png",
+   "frames": 1,
+   "frame_w": 64,
+   "frame_h": 64,
+   "note": "可平铺雨丝，运行时滚动"
+  }
+ },
+ "ui": {
+  "hud_health_bar": {
+   "file": "ui/hud_health_bar.png",
+   "size": [
+    159,
+    18
+   ]
+  },
+  "hud_health_bar_66": {
+   "file": "ui/hud_health_bar_66.png",
+   "size": [
+    159,
+    18
+   ]
+  },
+  "hud_health_bar_33": {
+   "file": "ui/hud_health_bar_33.png",
+   "size": [
+    159,
+    18
+   ]
+  },
+  "hud_portrait": {
+   "file": "ui/hud_portrait.png",
+   "size": [
+    28,
+    28
+   ]
+  },
+  "hud_compass": {
+   "file": "ui/hud_compass.png",
+   "size": [
+    48,
+    48
+   ],
+   "note": "整图含指针（指北）；运行时如需指针随航向转动，可只旋转指针层"
+  },
+  "hud_crosshair": {
+   "file": "ui/hud_crosshair.png",
+   "size": [
+    17,
+    17
+   ]
+  },
+  "hud_aim_line": {
+   "file": "ui/hud_aim_line.png",
+   "size": [
+    32,
+    3
+   ]
+  },
+  "hud_minimap_button": {
+   "file": "ui/hud_minimap_button.png",
+   "size": [
+    26,
+    26
+   ]
+  },
+  "hud_enemy_health": {
+   "file": "ui/hud_enemy_health.png",
+   "size": [
+    22,
+    5
+   ]
+  },
+  "hud_skull_marker": {
+   "file": "ui/hud_skull_marker.png",
+   "size": [
+    11,
+    12
+   ]
+  }
+ },
+ "preview": {
+  "overview": "preview/overview.png",
+  "mock": "preview/overview_mock_480x360.png",
+  "mock_2x": "preview/overview_mock_960x720.png",
+  "night": "preview/overview_night_480x360.png"
+ }
+}

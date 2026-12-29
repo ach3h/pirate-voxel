@@ -35,6 +35,7 @@
     },
     toggleMute() {
       muted = !muted;
+      if (this._ambient && ctx) this._ambient.gain.gain.setTargetAtTime(muted ? 0 : .025, ctx.currentTime, .05);
       return muted;
     },
     playCannon() {
@@ -99,6 +100,53 @@
       osc.connect(gain).connect(ac.destination);
       osc.start(now);
       osc.stop(now + 0.13);
+    },
+    playClick() {
+      const ac = ensureCtx();
+      if (!ac) return;
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'square'; o.frequency.value = 180;
+      g.gain.setValueAtTime(.035, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .04);
+      o.connect(g).connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + .045);
+    },
+    playChain() {
+      const now = performance.now();
+      if (this._chainAt && now - this._chainAt < 130) return;
+      this._chainAt = now;
+      const ac = ensureCtx();
+      if (!ac) return;
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle'; o.frequency.value = 850 + Math.random() * 350;
+      g.gain.setValueAtTime(.025, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .05);
+      o.connect(g).connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + .055);
+    },
+    playExplosion() {
+      this.playHit(true);
+      this.playCannon();
+    },
+    startAmbient(weather) {
+      const ac = ensureCtx();
+      if (!ac || this._ambient) return;
+      const src = ac.createBufferSource();
+      src.buffer = makeNoiseBuffer(ac, 3);
+      src.loop = true;
+      const filter = ac.createBiquadFilter();
+      filter.type = 'lowpass'; filter.frequency.value = 420;
+      const gain = ac.createGain();
+      gain.gain.value = .025;
+      src.connect(filter).connect(gain).connect(ac.destination);
+      src.start();
+      this._ambient = { gain, src };
+    },
+    updateAmbient(weather, dt) {
+      if (!ctx || !this._ambient) return;
+      const wave = .65 + .35 * Math.sin(ctx.currentTime * .9);
+      const target = muted ? 0 : (.018 + (weather.waveAmp - 1) * .018) * wave;
+      this._ambient.gain.gain.setTargetAtTime(target, ctx.currentTime, .15);
     },
     playThunder() {
       const ac = ensureCtx();

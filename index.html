@@ -8,6 +8,7 @@
   <title>黑帆体素海战 · Pirate Voxel</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d2b45'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle'%3E%E2%9A%93%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/art.css" />
 </head>
 <body>
   <div id="app">
@@ -40,6 +41,8 @@
 
       <!-- Top-Right: Score / Wave Blocks / Weather / Audio / Help -->
       <div class="hud-tr">
+        <div class="stat-pill" id="wave-count">第 1/4 波</div>
+        <div class="stat-pill" id="remaining-count">剩余 2</div>
         <div class="stat-pill">击沉 <b id="kill-count">0</b></div>
         <div class="stat-pill wave-pill" title="被海浪挡住/吞掉的炮弹数">浪挡炮 <b id="wave-block-count">0</b></div>
         <button class="hud-btn" id="btn-weather" title="切换天气 (T)">☀ 晴朗</button>
@@ -51,16 +54,24 @@
       <div class="hud-bl">
         <canvas id="compass" width="84" height="84"></canvas>
         <div class="sail-indicator">
-          <div class="sail-label">风帆</div>
-          <div class="sail-bar"><div class="sail-fill" id="sail-fill"></div></div>
+          <div class="sail-bars"><i id="sail-level-0"></i><i id="sail-level-1"></i><i id="sail-level-2"></i></div>
+          <div class="sail-label" id="sail-name">半帆</div>
+          <div class="sail-speed" id="sail-speed">0 px/s</div>
+
         </div>
       </div>
 
       <!-- Bottom-Right: Compact Controls Hint -->
       <div class="hud-br" id="controls-hint">
-        <div><b>WASD</b> 航行转向 · <b>Q / E</b> 左右舷齐射</div>
-        <div><b>左键 / Space</b> 锁链鱼叉 · <b>R</b> 收链 · <b>右键 / F</b> 松开 · <b>T</b> 天气</div>
+        <div><b>W / S</b> 切换风帆档位 · <b>A / D</b> 转向 · <b>Q / E</b> 左右舷齐射</div>
+        <div><b>左键 / Space</b> 鱼叉 · <b>R</b> 收链 · <b>Shift+R</b> 放链 · <b>右键 / F</b> 松开</div>
       </div>
+
+      <button id="btn-minimap" class="map-btn" title="显示/隐藏小地图">地图</button>
+      <canvas id="minimap" class="hidden" width="144" height="144"></canvas>
+      <button id="btn-weapon" class="weapon-btn" title="Tab 切换瞄准提示">● 火炮瞄准</button>
+      <div id="battle-banner" class="hidden"><div id="banner-title"></div><div id="banner-text"></div></div>
+      <pre id="debug-panel" class="hidden"></pre>
 
       <!-- Mobile Touch Controls -->
       <div id="touch-controls" class="touch-controls" aria-hidden="true">
@@ -83,39 +94,55 @@
       <div class="modal-card">
         <h2>黑帆体素海战 · 操作与机制</h2>
         <ul>
-          <li><b>W / S（或 ↑ / ↓）</b>：扬帆加速 / 收帆减速（帆船具真实惯性与漂移）</li>
-          <li><b>A / D（或 ← / →）</b>：舵向转向（航速越高转向越灵）</li>
-          <li><b>Q / E</b>：左舷 / 右舷多门加农炮齐射（带 3D 弹道与时间差）</li>
-          <li><b>海浪挡炮（核心机制）</b>：巨浪涌起时，低空飞行的炮弹会被浪峰直接吞噬溅起白浪！趁敌船在浪谷或抢占高浪时机开火。</li>
-          <li><b>鼠标左键 / Space</b>：朝准星（或最近目标）发射<b>锁链鱼叉</b>（Verlet 物理绳索，具松弛与绷紧张力）</li>
-          <li><b>借力绕甩 & 拖拽撞击</b>：钩住礁石/岛屿可高速绕甩漂移；钩住敌船后按 <b>R</b> 收紧锁链并拖甩，撞击礁石或其他敌船造成巨额撞击伤害！</li>
-          <li><b>右键 / F / 再按 Space</b>：松开鱼叉</li>
-          <li><b>T</b>：切换天气（晴朗加勒比 / 雨夜 / 雷暴巨浪）</li>
+          <li><b>W / S（或 ↑ / ↓）</b>：每次按键升/降一档风帆：倒帆、收帆、半帆、满帆。</li>
+          <li><b>A / D（或 ← / →）</b>：左转 / 右转。航行有惯性，转向时会产生漂移。</li>
+          <li><b>Q / E</b>：左舷 / 右舷齐射，每舷 7 门炮。</li>
+          <li><b>看浪开炮</b>：白色浪脊会挡住炮弹；瞄准线变为蓝白色表示预计被浪挡住，等浪谷再开火。</li>
+          <li><b>鼠标左键 / Space</b>：朝准星发射锁链鱼叉，可钩住敌船或礁石绕甩、拖拽。</li>
+          <li><b>按住 R / Shift+R</b>：收链 / 放链。<b>右键 / F / Space</b>：松开鱼叉。</li>
+          <li><b>T</b>：调试切换天气。<b>Tab</b>：切换瞄准提示。<b>Esc</b>：暂停。<b>M</b>：静音。<b>F3</b>：调试信息。</li>
+          <li>击败全部 4 波敌船即可获胜。</li>
         </ul>
-        <button class="primary-btn" id="btn-close-help">继续航行</button>
+        <div class="modal-actions">
+          <button class="primary-btn" id="btn-close-help">继续航行</button>
+          <button class="primary-btn" id="btn-training">进入训练模式（静止靶船）</button>
+        </div>
       </div>
     </div>
 
-    <!-- Game Over Overlay -->
+    <div id="pause-modal" class="modal hidden">
+      <div class="modal-card center">
+        <h2>已暂停</h2>
+        <button class="primary-btn" id="btn-resume">继续航行 (Esc)</button>
+      </div>
+    </div>
+
     <div id="gameover-modal" class="modal hidden">
       <div class="modal-card center">
-        <h2>舰船沉没</h2>
+        <h2 id="go-title">舰船沉没</h2>
         <p class="go-stats">
           击沉敌舰：<b id="go-kills">0</b> 艘<br/>
-          海浪吞噬炮弹：<b id="go-blocks">0</b> 发<br/>
-          撞击毁伤次数：<b id="go-slams">0</b> 次
+          海浪吞噬己方炮弹：<b id="go-blocks">0</b> 发<br/>
+          撞击毁伤次数：<b id="go-slams">0</b> 次<br/>
+          用时：<b id="go-time">0:00</b> · 评价：<b id="go-rank">-</b>
         </p>
         <button class="primary-btn" id="btn-restart">重新出航 (Enter)</button>
       </div>
     </div>
   </div>
 
+  <script src="assets/manifest.js"></script>
+  <script src="data/balance.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/balance.js"></script>
   <script src="js/waves.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/assets.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/harpoon.js"></script>
   <script src="js/entities.js"></script>
   <script src="js/main.js"></script>
+  <script src="js/gameplay.js"></script>
+  <script src="js/render.js"></script>
 </body>
 </html>

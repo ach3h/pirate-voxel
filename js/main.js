@@ -133,12 +133,12 @@
 
     initRain() {
       this.rainDrops = [];
-      for (let i = 0; i < 240; i++) {
+      for (let i = 0; i < 320; i++) {
         this.rainDrops.push({
           x: Math.random() * this.width,
           y: Math.random() * this.height,
           len: 10 + Math.random() * 14,
-          spd: 460 + Math.random() * 240,
+          spd: PV.WEATHER_RULES.rainSpeed * (0.9 + Math.random() * 0.2),
         });
       }
     }
@@ -231,49 +231,19 @@
     bindEvents() {
       global.addEventListener('resize', () => this.resize());
 
-      global.addEventListener('keydown', (e) => {
-        const k = e.key.toLowerCase();
-        this.keys[k] = true;
-        if (k === 'q') this.player.fireBroadside(-1, this);
-        else if (k === 'e') this.player.fireBroadside(1, this);
-        else if (k === ' ') {
-          e.preventDefault();
-          this.fireHarpoonAtCursorOrNearest();
-        } else if (k === 'f') {
-          this.harpoon.release();
-        } else if (k === 't') {
-          this.cycleWeather();
-        } else if (k === 'm') {
-          const muted = PV.Audio.toggleMute();
-          document.getElementById('btn-sound').textContent = muted ? '🔇' : '🔊';
-        } else if (k === 'h') {
-          this.toggleHelp();
-        } else if (k === 'enter' && this.player.dead) {
-          this.reset();
-        }
-      });
+      global.addEventListener('keydown', (e) => this.handleKeys(e));
 
       global.addEventListener('keyup', (e) => {
         this.keys[e.key.toLowerCase()] = false;
       });
 
-      this.canvas.addEventListener('mousemove', (e) => {
-        const rect = this.canvas.getBoundingClientRect();
-        this.mouse.x = e.clientX - rect.left;
-        this.mouse.y = e.clientY - rect.top;
-      });
-
+      this.canvas.addEventListener('mousemove', (e) => this.pointMouse(e));
+      this.canvas.addEventListener('mouseleave', () => { this.mouse.inside = false; });
       this.canvas.addEventListener('mousedown', (e) => {
-        const rect = this.canvas.getBoundingClientRect();
-        this.mouse.x = e.clientX - rect.left;
-        this.mouse.y = e.clientY - rect.top;
-        this.mouse.worldX = this.mouse.x + this.camX;
-        this.mouse.worldY = this.mouse.y + this.camY;
-        if (e.button === 0) {
-          this.fireHarpoonAtCursorOrNearest();
-        } else if (e.button === 2) {
-          this.harpoon.release();
-        }
+        this.pointMouse(e);
+        if (this.paused || this.outcome) return;
+        if (e.button === 0) this.fireHarpoonAtCursorOrNearest(false);
+        else if (e.button === 2) this.harpoon.release();
       });
 
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -352,20 +322,17 @@
 
       document.getElementById('touch-port').addEventListener('touchstart', (e) => {
         e.preventDefault();
-        this.player.fireBroadside(-1, this);
+        if (!this.paused && !this.outcome) this.player.fireBroadside(-1, this);
       }, { passive: false });
 
       document.getElementById('touch-starboard').addEventListener('touchstart', (e) => {
         e.preventDefault();
-        this.player.fireBroadside(1, this);
+        if (!this.paused && !this.outcome) this.player.fireBroadside(1, this);
       }, { passive: false });
 
       document.getElementById('touch-harpoon').addEventListener('touchstart', (e) => {
         e.preventDefault();
-        // Force auto-aim nearest on touch
-        this.mouse.worldX = this.player.x;
-        this.mouse.worldY = this.player.y;
-        this.fireHarpoonAtCursorOrNearest();
+        this.fireHarpoonAtCursorOrNearest(true);
       }, { passive: false });
 
       const reelBtn = document.getElementById('touch-reel');
@@ -1151,7 +1118,9 @@
     }
   }
 
-  global.addEventListener('DOMContentLoaded', () => {
+  PV.Game = Game;
+  global.addEventListener('DOMContentLoaded', async () => {
+    await Promise.all([PV.Balance.load(), PV.Assets.load()]);
     const game = new Game();
     global.__GAME__ = game;
     game.start();

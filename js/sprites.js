@@ -183,7 +183,7 @@
       layers.push(c);
     }
 
-    return { layers, w: W, h: H, step: 1.5 };
+    return { layers, w: W, h: H };
   }
 
   // Generate voxel rock / tropical island sprite stack
@@ -288,7 +288,7 @@
       layers.push(c);
     }
 
-    return { layers, w: size, h: size, step: 2.0 };
+    return { layers, w: size, h: size };
   }
 
   const cache = {};
@@ -363,66 +363,108 @@
     },
 
     get(key) {
-      return cache[key];
+      return (PV.Assets && PV.Assets.ships[key]) || cache[key] || cache[key === 'enemy_brig' || key === 'enemy_warship' ? 'enemy_frigate' : 'enemy_sloop'];
     },
 
     createIslandSprite(radius, hasPalms, seed) {
       return buildIslandStack(radius, hasPalms, seed);
     },
 
-    // Draw a voxel sprite stack with elevation z, wave tilt (pitch/roll), and optional lantern glow
-    drawStack(ctx, stack, sx, sy, angle, zOffset, tiltX, tiltY, scale, lanternGlow) {
+    // 物理航向：世界 y 向下，顺时针为正。美术航向：逆时针为正。
+    artHeading(worldAngle) {
+      return -worldAngle;
+    },
+    canvasRotation(worldAngle) {
+      return -this.artHeading(worldAngle);
+    },
+
+    flashCanvas(stack) {
+      return stack;
+    },
+
+    drawStack(ctx, stack, sx, sy, angle, zOffset, tiltX, tiltY, scale, lanternGlow, opts) {
       if (!stack) return;
-      const sc = scale || 2;
-      const step = stack.step * (sc / 2);
+      opts = opts || {};
+      const sc = stack.art ? PV.RENDER.displayScale : (scale || PV.RENDER.displayScale);
+      // 每层偏移 = 配置中的逻辑像素 × 显示缩放。
+      const step = PV.RENDER.layerStep * PV.RENDER.displayScale;
       const layers = stack.layers;
+      const ax = stack.anchor ? stack.anchor[0] : stack.w / 2;
+      const ay = stack.anchor ? stack.anchor[1] : stack.h / 2;
+      const rotation = this.canvasRotation(angle);
+      const baseX = Math.round(sx / 2) * 2;
+      const baseY = Math.round((sy - zOffset) / 2) * 2;
 
-      // Subtle water shadow beneath ship/rock
       ctx.save();
-      ctx.translate(sx, sy - zOffset * 0.25 + 4);
-      ctx.rotate(angle);
-      ctx.fillStyle = 'rgba(4, 18, 32, 0.34)';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, stack.w * sc * 0.36, stack.h * sc * 0.28, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(baseX, baseY);
+      ctx.rotate(rotation);
 
-      // Warm night lantern halo on water surface
-      if (lanternGlow > 0.05) {
-        const grad = ctx.createRadialGradient(sx, sy - zOffset * 0.5, 4, sx, sy - zOffset * 0.5, stack.w * sc * 0.95);
-        grad.addColorStop(0, 'rgba(255, 182, 72, ' + (0.42 * lanternGlow).toFixed(2) + ')');
-        grad.addColorStop(0.5, 'rgba(255, 130, 38, ' + (0.16 * lanternGlow).toFixed(2) + ')');
-        grad.addColorStop(1, 'rgba(255, 120, 30, 0)');
-        ctx.fillStyle = grad;
+      if (stack.shadow) {
+        ctx.drawImage(stack.shadow, -ax * sc + 2, -ay * sc + 2, stack.w * sc, stack.h * sc);
+      } else {
+        ctx.fillStyle = 'rgba(4, 18, 32, 0.30)';
         ctx.beginPath();
-        ctx.arc(sx, sy - zOffset * 0.5, stack.w * sc * 0.95, 0, Math.PI * 2);
+        ctx.ellipse(2, 4, stack.w * sc * 0.34, stack.h * sc * (stack.art ? 0.14 : 0.28), 0, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      // Render each voxel slice from bottom to top
-      const dw = stack.w * sc;
-      const dh = stack.h * sc;
-      const halfW = dw * 0.5;
-      const halfH = dh * 0.5;
-
-      for (let i = 0; i < layers.length; i++) {
-        const lift = zOffset + i * step;
-        const ox = sx + (tiltX || 0) * i * 0.22;
-        const oy = sy - lift + (tiltY || 0) * i * 0.14;
-        ctx.save();
-        ctx.translate(ox, oy);
-        ctx.rotate(angle);
-        ctx.drawImage(layers[i], -halfW, -halfH, dw, dh);
-        ctx.restore();
+      if (stack.foam) {
+        ctx.drawImage(stack.foam, -ax * sc, -ay * sc, stack.w * sc, stack.h * sc);
       }
 
-      // Warm lantern pinpoint on stern/deck in night weather
-      if (lanternGlow > 0.1) {
-        const lx = sx - Math.cos(angle) * (stack.w * sc * 0.28);
-        const ly = sy - Math.sin(angle) * (stack.w * sc * 0.28) - zOffset - 6 * step;
-        ctx.fillStyle = 'rgba(255, 224, 130, ' + (0.9 * lanternGlow).toFixed(2) + ')';
-        ctx.fillRect(lx - 2, ly - 2, 4, 4);
+      // 横摇压扁船体宽度，纵摇压扁船长；同时让上层沿倾斜方向偏移。
+      const pitch = opts.pitch || 0, roll = opts.roll || 0;
+      const localX = Math.sin(pitch) * PV.RENDER.displayScale;
+      const localY = Math.sin(roll) * PV.RENDER.displayScale;
+      const ca = Math.cos(rotation), sa = Math.sin(rotation);
+      const oxStep = ca * localX - sa * localY;
+      const oyStep = sa * localX + ca * localY;
+      ctx.restore();
+
+      const count = layers.length;
+      const sxScale = Math.cos(pitch), syScale = Math.cos(roll);
+      // 保持每层纹理过滤为最近邻。
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      for (let i = 0; i < count; i++) {
+        const layer = layers[i];
+        if (!layer) continue;
+        // 下沉时跳过已经没入水下的层。
+        if (opts.hiddenLayers && i < opts.hiddenLayers) continue;
+        // 倾斜总量限制在合理范围，单层相邻差小于 1 逻辑像素。
+        const x = baseX + oxStep * i;
+        const y = baseY - i * step + oyStep * i;
+        const m = ctx.getTransform();
+        const cos = ca, sin = sa;
+        // 使用当前世界变换合成，避免每层 save/restore。
+        ctx.setTransform(
+          m.a * cos + m.c * sin,
+          m.b * cos + m.d * sin,
+          -m.a * sin + m.c * cos,
+          -m.b * sin + m.d * cos,
+          m.a * x + m.c * y + m.e,
+          m.b * x + m.d * y + m.f
+        );
+        ctx.scale(sxScale, syScale);
+        let img = layer;
+        if (opts.flash) {
+          if (!layer._flash) {
+            const f = createCanvas(layer.width, layer.height);
+            const fc = f.getContext('2d');
+            fc.drawImage(layer, 0, 0);
+            try {
+              fc.globalCompositeOperation = 'source-atop';
+              fc.fillStyle = 'rgba(255,255,255,0.78)';
+              fc.fillRect(0, 0, f.width, f.height);
+            } catch (e) {}
+            layer._flash = f;
+          }
+          img = layer._flash;
+        }
+        ctx.drawImage(img, -ax * sc, -ay * sc, stack.w * sc, stack.h * sc);
+        ctx.setTransform(m);
       }
+      ctx.restore();
     },
   };
 })(window);
