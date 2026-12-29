@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { buildVoxelGeometry, loadVoxModel } from "./voxLoader.js";
-import { sampleWaveAtWorld, WIND_DIR } from "./waves.js";
+import { sampleWaveAtWorld, getSeabedY, WIND_DIR } from "./waves.js";
 import {
   MAP_HALF,
   PLAYER_SHIP_CFG,
@@ -9,96 +9,126 @@ import {
   evalWindFactor,
 } from "./balance.js";
 
-/**
- * Fallback procedural voxel ship used while .vox loads or if .vox is unavailable.
- */
 function buildFallbackHullMesh(options = {}) {
-  const {
-    sailAccent = 0xc93832,
-    hullDark = 0x5c361c,
-    hullMid = 0x8a542d,
-    deckCol = 0xc79558,
-    trimCol = 0xd9b15f,
-    sailWhite = 0xf4ecdc,
-    sailShade = 0xdcd0ba,
-    mastCol = 0x4b2c17,
-    flagCol = 0x1d1d24,
-  } = options;
-
+  const { sailAccent = 0xc93832, hullMid = 0x8a542d } = options;
   const voxels = [];
   const add = (x, y, z, color) => voxels.push({ x, y, z, color });
-
-  for (let z = -16; z <= 14; z++) {
-    let halfW;
-    if (z < -13) halfW = 1;
-    else if (z < -10) halfW = 2;
-    else if (z < -6) halfW = 3;
-    else if (z < -2) halfW = 4;
-    else if (z <= 8) halfW = 5;
-    else if (z <= 11) halfW = 4;
-    else halfW = 3;
-
-    const sternRaise = z >= 8 ? 2 : z >= 5 ? 1 : 0;
-    const bowRaise = z <= -11 ? 1 : 0;
-    const topY = 5 + sternRaise + bowRaise;
-
-    for (let y = 0; y <= topY; y++) {
-      const yShrink = y === 0 ? 2 : y === 1 ? 1 : 0;
-      const w = Math.max(0, halfW - yShrink);
-      for (let x = -w; x <= w; x++) {
-        const isEdge = Math.abs(x) === w || z === 14 || z <= -14;
-        if (y < 4) {
-          if (isEdge || y === 0) add(x, y, z, y <= 1 ? hullDark : hullMid);
-        } else if (y === 4) {
-          add(x, y, z, isEdge ? hullMid : deckCol);
-        } else if (isEdge) {
-          add(x, y, z, y === topY ? trimCol : hullMid);
-        } else if (z >= 8 && y === topY - 1) {
-          add(x, y, z, deckCol);
-        }
+  for (let z = -14; z <= 12; z++) {
+    const w = Math.max(1, Math.min(4, 5 - Math.floor(Math.abs(z) / 4)));
+    for (let x = -w; x <= w; x++) {
+      for (let y = 0; y <= 4; y++) {
+        if (Math.abs(x) === w || y === 4 || y === 0) add(x, y, z, y === 4 ? 0xc79558 : hullMid);
       }
     }
   }
-  for (let i = 1; i <= 5; i++) add(0, 5 + Math.floor(i * 0.5), -16 - i, mastCol);
-  add(0, 9, 14, 0xffe296);
-
-  function addMastAndSails(mz, mastHeight, sailHalfW, lowerSailY, upperSailY) {
-    for (let y = 5; y <= mastHeight; y++) add(0, y, mz, mastCol);
-    for (let x = -sailHalfW; x <= sailHalfW; x++) {
-      add(x, lowerSailY + 4, mz, mastCol);
-      for (let sy = 0; sy <= 4; sy++) {
-        const billow = (sy >= 1 && sy <= 3) ? -2 : -1;
-        const isRed = sy === 2 || (Math.abs(x) <= 1 && sy === 1);
-        add(x, lowerSailY + sy, mz + billow, isRed ? sailAccent : (Math.abs(x) === sailHalfW ? sailShade : sailWhite));
-      }
-    }
-    const topW = Math.max(2, sailHalfW - 1);
-    for (let x = -topW; x <= topW; x++) {
-      add(x, upperSailY + 3, mz, mastCol);
-      for (let sy = 0; sy <= 3; sy++) {
-        const billow = (sy === 1 || sy === 2) ? -2 : -1;
-        const isRed = sy === 1 && Math.abs(x) <= 1;
-        add(x, upperSailY + sy, mz + billow, isRed ? sailAccent : sailWhite);
-      }
-    }
+  for (let y = 5; y <= 18; y++) add(0, y, 0, 0x4b2c17);
+  for (let x = -4; x <= 4; x++) {
+    for (let sy = 8; sy <= 14; sy++) add(x, sy, -1, sy === 11 ? sailAccent : 0xf4ecdc);
   }
-  addMastAndSails(-6, 20, 4, 8, 14);
-  addMastAndSails(2, 24, 5, 9, 16);
-  for (let fx = 0; fx <= 3; fx++) {
-    add(fx, 24, 2, flagCol);
-    add(fx, 25, 2, fx === 1 ? sailAccent : flagCol);
-  }
-
-  const geom = buildVoxelGeometry(voxels, 0.27, [0, 2.2, -1]);
+  const geom = buildVoxelGeometry(voxels, 0.27, [0, 2.0, 0]);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   return new THREE.Mesh(geom, mat);
 }
 
 /**
- * Dynamic V-shaped dual foam wake ribbon in world space (conforms to live Gerstner wave height).
+ * Waterline white foam collar hugging the ship hull contour (pixel-dithered animated foam).
  */
+function createWaterlineFoam(halfLen = 4.9, halfBeam = 2.15) {
+  const uniforms = { uTime: { value: 0 }, uSpeed: { value: 0 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uSpeed;
+      varying vec2 vUv;
+
+      float bayer4(vec2 p) {
+        vec2 m = mod(floor(p), 4.0);
+        int idx = int(m.y) * 4 + int(m.x);
+        float v = 0.0;
+        if (idx == 0) v = 0.0; else if (idx == 1) v = 8.0; else if (idx == 2) v = 2.0; else if (idx == 3) v = 10.0;
+        else if (idx == 4) v = 12.0; else if (idx == 5) v = 4.0; else if (idx == 6) v = 14.0; else if (idx == 7) v = 6.0;
+        else if (idx == 8) v = 3.0; else if (idx == 9) v = 11.0; else if (idx == 10) v = 1.0; else if (idx == 11) v = 9.0;
+        else if (idx == 12) v = 15.0; else if (idx == 13) v = 7.0; else if (idx == 14) v = 13.0; else v = 5.0;
+        return (v + 0.5) / 16.0;
+      }
+
+      void main() {
+        // Oval ship hull distance field in UV [-1..1]
+        vec2 p = (vUv - 0.5) * 2.0;
+        // Slightly pointier at bow (p.y < 0)
+        float bowPinch = p.y < 0.0 ? (1.0 + (-p.y) * 0.42) : 1.0;
+        float r = length(vec2(p.x * bowPinch, p.y));
+        float ang = atan(p.y, p.x);
+        float ripple = 0.055 * sin(ang * 7.0 - uTime * 3.8) + 0.035 * cos(ang * 11.0 + uTime * 5.1);
+        float d = r + ripple;
+        float ring = smoothstep(0.56, 0.72, d) * smoothstep(1.02, 0.78, d);
+        float dither = bayer4(gl_FragCoord.xy);
+        float intensity = ring * (0.72 + 0.28 * clamp(uSpeed / 20.0, 0.0, 1.0));
+        float alpha = step(0.32 + (dither - 0.5) * 0.35, intensity) * 0.88;
+        if (alpha < 0.05) discard;
+        gl_FragColor = vec4(0.92, 0.99, 1.0, alpha);
+      }
+    `,
+  });
+  const geom = new THREE.PlaneGeometry(halfBeam * 2.75, halfLen * 2.45);
+  geom.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.position.y = 0.14;
+  mesh.renderOrder = 3;
+  return { mesh, uniforms };
+}
+
+/**
+ * Shallow-water seabed shadow cast below the ship (fades smoothly in deep water).
+ */
+function createSeabedShadow(scene, halfLen = 4.6, halfBeam = 1.9) {
+  const uniforms = { uOpacity: { value: 0.42 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float bowPinch = p.y < 0.0 ? (1.0 + (-p.y) * 0.45) : 1.0;
+        float r = length(vec2(p.x * bowPinch, p.y));
+        float mask = smoothstep(1.0, 0.32, r);
+        float a = mask * uOpacity;
+        if (a < 0.02) discard;
+        gl_FragColor = vec4(0.03, 0.13, 0.24, a);
+      }
+    `,
+  });
+  const geom = new THREE.PlaneGeometry(halfBeam * 2.4, halfLen * 2.2);
+  geom.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.renderOrder = 1; // renders on top of seabed, underneath translucent sea!
+  scene.add(mesh);
+  return { mesh, uniforms };
+}
+
 function createDynamicWake(scene, maxPoints = 48) {
-  // Two ribbons (port & starboard V arms) packed into one BufferGeometry
   const vertsPerArm = maxPoints * 2;
   const totalVerts = vertsPerArm * 2;
   const positions = new Float32Array(totalVerts * 3);
@@ -109,10 +139,7 @@ function createDynamicWake(scene, maxPoints = 48) {
     const base = arm * vertsPerArm;
     for (let i = 0; i < maxPoints - 1; i++) {
       const a = base + i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      indices.push(a, b, c, b, d, c);
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
   }
 
@@ -148,7 +175,7 @@ function createDynamicWake(scene, maxPoints = 48) {
   mesh.renderOrder = 3;
   scene.add(mesh);
 
-  const trail = []; // [{x, z, rx, rz, age, speed}]
+  const trail = [];
   let sampleAccum = 0;
 
   return {
@@ -158,7 +185,7 @@ function createDynamicWake(scene, maxPoints = 48) {
       alphas.fill(0);
       geom.attributes.aAlpha.needsUpdate = true;
     },
-    seedBehind(x, z, heading, speed, t) {
+    seedBehind(x, z, heading, speed, t, ampScale = 1.0, speedScale = 1.0) {
       trail.length = 0;
       const sinH = Math.sin(heading);
       const cosH = Math.cos(heading);
@@ -166,8 +193,7 @@ function createDynamicWake(scene, maxPoints = 48) {
       const fwdZ = -cosH;
       const rightX = cosH;
       const rightZ = -sinH;
-      const count = 26;
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < 26; i++) {
         const dist = 3.6 + i * 1.45;
         trail.push({
           x: x - fwdX * dist,
@@ -178,9 +204,9 @@ function createDynamicWake(scene, maxPoints = 48) {
           speed,
         });
       }
-      this.rebuildGeometry(t);
+      this.rebuildGeometry(t, ampScale, speedScale);
     },
-    update(dt, x, z, heading, speed, t) {
+    update(dt, x, z, heading, speed, t, ampScale = 1.0, speedScale = 1.0) {
       const sinH = Math.sin(heading);
       const cosH = Math.cos(heading);
       const fwdX = -sinH;
@@ -188,7 +214,6 @@ function createDynamicWake(scene, maxPoints = 48) {
       const rightX = cosH;
       const rightZ = -sinH;
 
-      // Age existing points
       const maxAge = 2.6;
       for (let i = trail.length - 1; i >= 0; i--) {
         trail[i].age += dt;
@@ -208,9 +233,9 @@ function createDynamicWake(scene, maxPoints = 48) {
         });
         if (trail.length > maxPoints) trail.pop();
       }
-      this.rebuildGeometry(t);
+      this.rebuildGeometry(t, ampScale, speedScale);
     },
-    rebuildGeometry(t) {
+    rebuildGeometry(t, ampScale = 1.0, speedScale = 1.0) {
       const n = trail.length;
       const maxAge = 2.6;
       for (let arm = 0; arm < 2; arm++) {
@@ -231,7 +256,7 @@ function createDynamicWake(scene, maxPoints = 48) {
           const ox = p.x + p.rx * outerOff;
           const oz = p.z + p.rz * outerOff;
 
-          const wy = n > 0 && i < n ? sampleWaveAtWorld(p.x, p.z, t, 2).y + 0.18 : -10;
+          const wy = n > 0 && i < n ? sampleWaveAtWorld(p.x, p.z, t, 2, ampScale, speedScale).y + 0.18 : -10;
           const a = (i < n ? life * life * speedNorm * 0.84 : 0);
 
           const vi = (base + i * 2) * 3;
@@ -252,9 +277,6 @@ function createDynamicWake(scene, maxPoints = 48) {
   };
 }
 
-/**
- * Instanced voxel water-splash particle pool (bow spray, wave crests, island collisions).
- */
 function createSplashPool(scene, maxCount = 140) {
   const geom = new THREE.BoxGeometry(0.36, 0.36, 0.36);
   const mat = new THREE.MeshBasicMaterial({ color: 0xe6fcff, transparent: true, opacity: 0.92 });
@@ -334,8 +356,12 @@ export function createVoxelShip(scene, options = {}) {
     voxUrl = "./assets/vox/ships/ship_player.vox",
     voxelSize = 0.12,
     yPivotOffset = 8,
+    radius = PLAYER_SHIP_CFG.radius,
+    maxHp = PLAYER_SHIP_CFG.hp,
+    name = "船只",
     enableWake = true,
     enableSplash = true,
+    foamScale = 1.0,
     fallbackOptions = {},
   } = options;
 
@@ -343,9 +369,16 @@ export function createVoxelShip(scene, options = {}) {
   let hullMesh = buildFallbackHullMesh(fallbackOptions);
   group.add(hullMesh);
 
-  // Warm stern lantern point light (subtle in daytime, ready for R4 night mode)
+  // R3: Waterline white foam ring around hull
+  const waterlineFoam = createWaterlineFoam(4.8 * foamScale, 2.05 * foamScale);
+  group.add(waterlineFoam.mesh);
+
+  // R3: Shallow-water seabed shadow cast below the ship
+  const seabedShadow = createSeabedShadow(scene, 4.6 * foamScale, 1.85 * foamScale);
+
+  // Stern lantern light
   const lanternLight = new THREE.PointLight(0xffcf70, 1.2, 18);
-  lanternLight.position.set(0, 3.2, 4.2);
+  lanternLight.position.set(0, 3.2, 4.2 * foamScale);
   group.add(lanternLight);
 
   scene.add(group);
@@ -372,24 +405,31 @@ export function createVoxelShip(scene, options = {}) {
   }
 
   const ship = {
+    name,
     group,
+    waterlineFoam,
+    seabedShadow,
     get hullMesh() { return hullMesh; },
     get voxLoaded() { return voxLoaded; },
     voxReadyPromise,
     wake,
     splash,
 
-    // Transform & kinematic state
     x: 0,
     z: 0,
     vx: 0,
     vz: 0,
-    heading: 0,     // radians; 0 = facing -Z (north / up on screen)
-    rudder: 0,      // [-1, +1] smoothed steering input
-    sailLevel: 1,   // 0 = stop, 1 = half sail, 2 = full sail
-    radius: PLAYER_SHIP_CFG.radius,
+    heading: 0,
+    rudder: 0,
+    sailLevel: 1,
+    radius,
+    maxHp,
+    hp: maxHp,
+    flashTimer: 0,
+    sinking: false,
+    sinkTimer: 0,
+    respawnPos: null,
 
-    // Telemetry for HUD & verification
     speed: 0,
     windFactor: 1.0,
     windLabel: "侧风",
@@ -404,18 +444,46 @@ export function createVoxelShip(scene, options = {}) {
       this.sailLevel = Math.max(0, Math.min(2, lvl));
     },
 
-    /**
-     * Full R2 inertial sailing physics + 4-point wave buoyancy + surfing + island collision + soft boundary pushback.
-     */
-    stepPhysics(dt, input, obstacles, t) {
+    takeDamage(dmg) {
+      if (this.sinking) return false;
+      this.hp = Math.max(0, this.hp - dmg);
+      this.flashTimer = 0.08;
+      if (this.hp <= 0) {
+        this.sinking = true;
+        this.sinkTimer = 0;
+      }
+      return true;
+    },
+
+    updateHitVisuals(dt) {
+      if (this.flashTimer > 0) {
+        this.flashTimer = Math.max(0, this.flashTimer - dt);
+        if (hullMesh.material && hullMesh.material.emissive) {
+          hullMesh.material.emissive.setHex(this.flashTimer > 0 ? 0xffffff : 0x000000);
+          hullMesh.material.emissiveIntensity = this.flashTimer > 0 ? 0.75 : 0.0;
+        }
+      }
+      if (this.sinking) {
+        this.sinkTimer += dt;
+        if (this.sinkTimer >= 3.0 && this.respawnPos) {
+          // Auto-respawn target ships for repeated testing in R3
+          this.sinking = false;
+          this.sinkTimer = 0;
+          this.hp = this.maxHp;
+          this.x = this.respawnPos.x;
+          this.z = this.respawnPos.z;
+        }
+      }
+    },
+
+    stepPhysics(dt, input, obstacles, t, ampScale = 1.0, speedScale = 1.0) {
+      this.updateHitVisuals(dt);
       const cfg = PLAYER_SHIP_CFG;
 
-      // 1) Smoothed rudder steering
       const steerTarget = (input.left ? 1 : 0) - (input.right ? 1 : 0);
       this.rudder += (steerTarget - this.rudder) * Math.min(1, dt * 7.5);
 
       const curSpeed = Math.hypot(this.vx, this.vz);
-      // Rudder authority scales with speed, keeping 35% authority at rest so ship never feels stuck
       const turnAuthority = 0.35 + 0.65 * Math.min(1.0, curSpeed / (cfg.vHalf * 0.85));
       this.heading += this.rudder * cfg.maxTurnRate * turnAuthority * dt;
 
@@ -426,19 +494,16 @@ export function createVoxelShip(scene, options = {}) {
       const rightX = cosH;
       const rightZ = -sinH;
 
-      // 2) Wind efficiency from balance.csv (tailwind 1.00, beam 1.10, headwind 0.65)
       const cosWind = fwdX * WIND_DIR.x + fwdZ * WIND_DIR.z;
       this.windFactor = evalWindFactor(cosWind);
       this.windLabel = cosWind > 0.45 ? "顺风" : (cosWind < -0.45 ? "逆风" : "侧风");
 
-      // 3) 4-point wave buoyancy & surfing slope feedback
-      const b = this.updateBuoyancy(t);
-      const slopeFwd = b.slopeFwd; // >0 climbing wave uphill, <0 surfing downhill
+      const b = this.updateBuoyancy(t, ampScale, speedScale);
+      const slopeFwd = b.slopeFwd;
       const surfMod = Math.max(-0.22, Math.min(0.26, -slopeFwd * 0.95));
       this.surfFactor = 1.0 + surfMod;
       this.surfState = surfMod > 0.06 ? "顺浪加速" : (surfMod < -0.06 ? "爬浪阻力" : "平稳");
 
-      // 4) Decompose velocity into forward & lateral (for authentic lateral drift damping)
       let vFwd = this.vx * fwdX + this.vz * fwdZ;
       let vLat = this.vx * rightX + this.vz * rightZ;
 
@@ -446,17 +511,15 @@ export function createVoxelShip(scene, options = {}) {
       const vTarget = baseTarget * this.windFactor * this.surfFactor;
       const k = vTarget > vFwd ? cfg.kAcc : cfg.kDec;
       vFwd += (vTarget - vFwd) * Math.min(1.0, k * dt);
-
-      // Lateral keel damping (drifting during sharp turns)
       vLat *= Math.exp(-cfg.kLat * dt);
 
       this.vx = fwdX * vFwd + rightX * vLat;
       this.vz = fwdZ * vFwd + rightZ * vLat;
 
-      // 5) Soft boundary pushback (within 160 world px = 16.0 Three units of MAP_HALF)
+      // Soft boundary pushback (160 world px = 16.0 u inside MAP_HALF = 160)
       const softEdge = MAP_HALF - BOUNDARY_CFG.softMargin;
-      const fullThrustAcc = cfg.vFull * cfg.kAcc; // 27.0 u/s^2
-      const maxPushAcc = fullThrustAcc * BOUNDARY_CFG.pushMultiplier; // 1.2x full thrust
+      const fullThrustAcc = cfg.vFull * cfg.kAcc;
+      const maxPushAcc = fullThrustAcc * BOUNDARY_CFG.pushMultiplier;
 
       let pushX = 0;
       let pushZ = 0;
@@ -480,17 +543,14 @@ export function createVoxelShip(scene, options = {}) {
       this.boundaryIntensity = maxFrac;
       this.boundaryWarning = maxFrac > 0.01;
 
-      // 6) Integrate position
       this.x += this.vx * dt;
       this.z += this.vz * dt;
 
-      // 7) Hard wall fallback at MAP_HALF
       if (this.x < -MAP_HALF) { this.x = -MAP_HALF; if (this.vx < 0) this.vx = 0; }
       if (this.x >  MAP_HALF) { this.x =  MAP_HALF; if (this.vx > 0) this.vx = 0; }
       if (this.z < -MAP_HALF) { this.z = -MAP_HALF; if (this.vz < 0) this.vz = 0; }
       if (this.z >  MAP_HALF) { this.z =  MAP_HALF; if (this.vz > 0) this.vz = 0; }
 
-      // 8) Island & reef circle collision with elastic bounce (restitution = 0.2)
       for (const obs of obstacles) {
         const dx = this.x - obs.x;
         const dz = this.z - obs.z;
@@ -515,13 +575,10 @@ export function createVoxelShip(scene, options = {}) {
       }
 
       this.speed = Math.hypot(this.vx, this.vz);
+      const bFinal = this.updateBuoyancy(t, ampScale, speedScale);
 
-      // Update final buoyancy transform at post-collision position
-      const bFinal = this.updateBuoyancy(t);
-
-      // 9) Dynamic V-wake & bow/wave splash particles
       if (wake) {
-        wake.update(dt, this.x, this.z, this.heading, this.speed, t);
+        wake.update(dt, this.x, this.z, this.heading, this.speed, t, ampScale, speedScale);
       }
       if (splash) {
         this.sprayAccum += dt * (this.speed * 0.65);
@@ -545,7 +602,7 @@ export function createVoxelShip(scene, options = {}) {
       }
     },
 
-    updateBuoyancy(t) {
+    updateBuoyancy(t, ampScale = 1.0, speedScale = 1.0) {
       const sinH = Math.sin(this.heading);
       const cosH = Math.cos(this.heading);
       const fwdX = -sinH;
@@ -553,27 +610,43 @@ export function createVoxelShip(scene, options = {}) {
       const rightX = cosH;
       const rightZ = -sinH;
 
-      const halfLen = 3.8;
-      const halfBeam = 1.5;
+      const halfLen = 3.8 * foamScale;
+      const halfBeam = 1.5 * foamScale;
 
-      const bow = sampleWaveAtWorld(this.x + fwdX * halfLen, this.z + fwdZ * halfLen, t);
-      const stern = sampleWaveAtWorld(this.x - fwdX * halfLen, this.z - fwdZ * halfLen, t);
-      const stbd = sampleWaveAtWorld(this.x + rightX * halfBeam, this.z + rightZ * halfBeam, t);
-      const port = sampleWaveAtWorld(this.x - rightX * halfBeam, this.z - rightZ * halfBeam, t);
-      const center = sampleWaveAtWorld(this.x, this.z, t);
+      const bow = sampleWaveAtWorld(this.x + fwdX * halfLen, this.z + fwdZ * halfLen, t, 4, ampScale, speedScale);
+      const stern = sampleWaveAtWorld(this.x - fwdX * halfLen, this.z - fwdZ * halfLen, t, 4, ampScale, speedScale);
+      const stbd = sampleWaveAtWorld(this.x + rightX * halfBeam, this.z + rightZ * halfBeam, t, 4, ampScale, speedScale);
+      const port = sampleWaveAtWorld(this.x - rightX * halfBeam, this.z - rightZ * halfBeam, t, 4, ampScale, speedScale);
+      const center = sampleWaveAtWorld(this.x, this.z, t, 4, ampScale, speedScale);
 
       const avgY = (bow.y + stern.y + stbd.y + port.y + center.y * 2.0) / 6.0;
       const slopeFwd = (bow.y - stern.y) / (halfLen * 2.0);
       const pitch = Math.atan(slopeFwd) * 0.88;
-      // Add subtle heeling roll when turning
       const heel = -this.rudder * Math.min(1, this.speed / 22) * 0.14;
-      const roll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 0.88 + heel;
+      const sinkDrop = this.sinking ? Math.min(1.0, this.sinkTimer / 3.0) * 6.5 : 0;
+      const roll = Math.atan2(port.y - stbd.y, halfBeam * 2.0) * 0.88 + heel + (this.sinking ? sinkDrop * 0.12 : 0);
 
-      group.position.set(this.x, avgY + 0.12, this.z);
+      group.position.set(this.x, avgY + 0.12 - sinkDrop, this.z);
       group.rotation.order = "YXZ";
       group.rotation.y = this.heading;
       group.rotation.x = pitch;
       group.rotation.z = roll;
+
+      // Update waterline foam animation
+      waterlineFoam.uniforms.uTime.value = t;
+      waterlineFoam.uniforms.uSpeed.value = this.speed;
+      waterlineFoam.mesh.visible = group.visible && !this.sinking;
+
+      // Update shallow-water seabed shadow (offset slightly away from top-left sun)
+      const sx = this.x + 1.15;
+      const sz = this.z + 0.85;
+      const bedY = getSeabedY(sx, sz);
+      const waterDepth = Math.max(0.2, avgY - bedY);
+      const shadowAlpha = Math.max(0.0, 0.44 * (1.0 - Math.min(1.0, (waterDepth - 1.4) / 4.2)));
+      seabedShadow.mesh.visible = group.visible && shadowAlpha > 0.02;
+      seabedShadow.mesh.position.set(sx, bedY + 0.14, sz);
+      seabedShadow.mesh.rotation.y = this.heading;
+      seabedShadow.uniforms.uOpacity.value = shadowAlpha;
 
       return { y: avgY, pitch, roll, slopeFwd, centerWave: center };
     },

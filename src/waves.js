@@ -4,9 +4,6 @@
 
 export const WORLD_SCALE = 0.1;
 
-// Primary wave / wind direction parameter (radians, 0 = +X east, negative = toward north-east).
-// At -15 deg, dir = (cos(-15°), sin(-15°)) = (0.96593, -0.25882),
-// so the wave crest line (x*0.96593 - z*0.25882 = const) is nearly vertical and tilted ~15° toward top-left.
 export const PRIMARY_WAVE_ANGLE_DEG = -15.0;
 export const PRIMARY_WAVE_ANGLE_RAD = (PRIMARY_WAVE_ANGLE_DEG * Math.PI) / 180.0;
 
@@ -15,7 +12,7 @@ function dirFromAngle(rad) {
 }
 
 const primaryDir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD);
-const crossDir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 0.88); // ~-65 deg cross swell
+const crossDir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 0.88);
 const chop1Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD + 0.42);
 const chop2Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD + 1.85);
 const chop3Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 1.35);
@@ -23,7 +20,7 @@ const chop3Dir = dirFromAngle(PRIMARY_WAVE_ANGLE_RAD - 1.35);
 export const WIND_DIR = { x: primaryDir.dirX, z: primaryDir.dirZ };
 
 export const WAVE_LIST = [
-  // Primary mega-swell #1 (wavelength 122 u = 1220 world px -> 0..1 giant wall per screen)
+  // Primary mega-swell #1 (wavelength 122 u = 1220 world px)
   {
     dirX: primaryDir.dirX, dirZ: primaryDir.dirZ,
     amp: 2.35,
@@ -35,7 +32,7 @@ export const WAVE_LIST = [
     warpAmp2: 0.44, warpFreq2: 0.092, warpPhase2: -1.2,
     isSwell: true,
   },
-  // 2nd harmonic of primary mega-swell #1 -> steepens front face & flattens back trough
+  // 2nd harmonic of primary mega-swell #1
   {
     dirX: primaryDir.dirX, dirZ: primaryDir.dirZ,
     amp: 0.52,
@@ -59,38 +56,24 @@ export const WAVE_LIST = [
     warpAmp2: 0.25, warpFreq2: 0.075, warpPhase2: 2.1,
     isSwell: true,
   },
-  // Fine visual chop #1
+  // Fine visual chop #1..3 (visual only, isSwell = false)
   {
     dirX: chop1Dir.dirX, dirZ: chop1Dir.dirZ,
-    amp: 0.13,
-    wavelength: 21.0,
-    steepness: 0.15,
-    speed: 5.4,
-    phase: 0.4,
+    amp: 0.13, wavelength: 21.0, steepness: 0.15, speed: 5.4, phase: 0.4,
     warpAmp1: 0.0, warpFreq1: 0.0, warpPhase1: 0.0,
     warpAmp2: 0.0, warpFreq2: 0.0, warpPhase2: 0.0,
     isSwell: false,
   },
-  // Fine visual chop #2
   {
     dirX: chop2Dir.dirX, dirZ: chop2Dir.dirZ,
-    amp: 0.10,
-    wavelength: 15.5,
-    steepness: 0.13,
-    speed: 4.7,
-    phase: 2.2,
+    amp: 0.10, wavelength: 15.5, steepness: 0.13, speed: 4.7, phase: 2.2,
     warpAmp1: 0.0, warpFreq1: 0.0, warpPhase1: 0.0,
     warpAmp2: 0.0, warpFreq2: 0.0, warpPhase2: 0.0,
     isSwell: false,
   },
-  // Fine visual chop #3
   {
     dirX: chop3Dir.dirX, dirZ: chop3Dir.dirZ,
-    amp: 0.07,
-    wavelength: 10.2,
-    steepness: 0.11,
-    speed: 3.9,
-    phase: -1.1,
+    amp: 0.07, wavelength: 10.2, steepness: 0.11, speed: 3.9, phase: -1.1,
     warpAmp1: 0.0, warpFreq1: 0.0, warpPhase1: 0.0,
     warpAmp2: 0.0, warpFreq2: 0.0, warpPhase2: 0.0,
     isSwell: false,
@@ -99,7 +82,7 @@ export const WAVE_LIST = [
 
 const TWO_PI = Math.PI * 2.0;
 
-export function evalGerstnerDisplaced(x0, z0, t) {
+export function evalGerstnerDisplaced(x0, z0, t, ampScale = 1.0, speedScale = 1.0) {
   let dx = 0.0;
   let dy = 0.0;
   let dz = 0.0;
@@ -117,38 +100,37 @@ export function evalGerstnerDisplaced(x0, z0, t) {
     const k = TWO_PI / w.wavelength;
     const dX = w.dirX;
     const dZ = w.dirZ;
+    const amp = w.amp * ampScale;
+    const spd = w.speed * speedScale;
+
     const perp = -dZ * x0 + dX * z0;
     const warp = w.warpAmp1 * Math.sin(perp * w.warpFreq1 + w.warpPhase1)
                + w.warpAmp2 * Math.sin(perp * w.warpFreq2 + w.warpPhase2);
     const dWarpDPerp = w.warpAmp1 * w.warpFreq1 * Math.cos(perp * w.warpFreq1 + w.warpPhase1)
                      + w.warpAmp2 * w.warpFreq2 * Math.cos(perp * w.warpFreq2 + w.warpPhase2);
 
-    const theta = k * (dX * x0 + dZ * z0 - w.speed * t) + w.phase + warp;
+    const theta = k * (dX * x0 + dZ * z0 - spd * t) + w.phase + warp;
     const c = Math.cos(theta);
     const s = Math.sin(theta);
 
     const dThetaDx = k * dX - dZ * dWarpDPerp;
     const dThetaDz = k * dZ + dX * dWarpDPerp;
 
-    const qa = w.steepness * w.amp;
-    const dispX = -dX * qa * s;
-    const dispY = w.amp * c;
-    const dispZ = -dZ * qa * s;
-
-    dx += dispX;
-    dy += dispY;
-    dz += dispZ;
+    const qa = w.steepness * amp;
+    dx += -dX * qa * s;
+    dy += amp * c;
+    dz += -dZ * qa * s;
 
     if (w.isSwell) {
-      swellY += dispY;
+      swellY += amp * c;
     }
 
     txX += -dX * qa * c * dThetaDx;
-    txY += -w.amp * s * dThetaDx;
+    txY += -amp * s * dThetaDx;
     txZ += -dZ * qa * c * dThetaDx;
 
     tzX += -dX * qa * c * dThetaDz;
-    tzY += -w.amp * s * dThetaDz;
+    tzY += -amp * s * dThetaDz;
     tzZ += -dZ * qa * c * dThetaDz;
 
     if (i === 0) {
@@ -185,16 +167,16 @@ export function evalGerstnerDisplaced(x0, z0, t) {
   };
 }
 
-export function sampleWaveAtWorld(wx, wz, t, iterations = 4) {
+export function sampleWaveAtWorld(wx, wz, t, iterations = 4, ampScale = 1.0, speedScale = 1.0) {
   let x0 = wx;
   let z0 = wz;
   let res = null;
   for (let i = 0; i < iterations; i++) {
-    res = evalGerstnerDisplaced(x0, z0, t);
+    res = evalGerstnerDisplaced(x0, z0, t, ampScale, speedScale);
     x0 = wx - res.dx;
     z0 = wz - res.dz;
   }
-  return evalGerstnerDisplaced(x0, z0, t);
+  return evalGerstnerDisplaced(x0, z0, t, ampScale, speedScale);
 }
 
 export function getSeabedY(x, z) {
@@ -203,17 +185,14 @@ export function getSeabedY(x, z) {
   const n3 = Math.cos((x * 0.13 + z * 0.11) - 0.8) * 0.25;
   const base = -5.8 + (n1 + n2 + n3) * 2.1;
 
-  // Shallow shoal #1 at (-60, 0) — lush shallow reef & manta ray area (Ref 03)
   const dx1 = (x + 60.0) * 0.036;
   const dz1 = (z - 0.0) * 0.042;
   const shoal1 = 4.4 * Math.exp(-(dx1 * dx1 + dz1 * dz1));
 
-  // Shallow shoal #2 at (-16, -14) — upper-left reef behind mega-wave (Ref 08)
   const dx2 = (x + 16.0) * 0.055;
   const dz2 = (z + 14.0) * 0.055;
   const shoal2 = 3.9 * Math.exp(-(dx2 * dx2 + dz2 * dz2));
 
-  // Shallow shoal #3 at (+22, +14) — lower-right sandy flat (Ref 08)
   const dx3 = (x - 22.0) * 0.052;
   const dz3 = (z - 14.0) * 0.058;
   const shoal3 = 3.8 * Math.exp(-(dx3 * dx3 + dz3 * dz3));
@@ -233,14 +212,13 @@ export function buildWaveGLSL() {
   let body = "";
   WAVE_LIST.forEach((w, i) => {
     const k = TWO_PI / w.wavelength;
-    const qa = w.steepness * w.amp;
     body += `
   {
     const float k = ${f(k)};
     const vec2 dir = vec2(${f(w.dirX)}, ${f(w.dirZ)});
-    const float amp = ${f(w.amp)};
-    const float qa = ${f(qa)};
-    const float spd = ${f(w.speed)};
+    float amp = ${f(w.amp)} * ampScale;
+    float qa = ${f(w.steepness)} * amp;
+    float spd = ${f(w.speed)} * speedScale;
     const float ph = ${f(w.phase)};
     float perp = -dir.y * p0.x + dir.x * p0.y;
     float warp = ${f(w.warpAmp1)} * sin(perp * ${f(w.warpFreq1)} + ${f(w.warpPhase1)})
@@ -282,7 +260,7 @@ struct WaveSample {
   float primaryTheta;
 };
 
-WaveSample evalGerstnerDisplaced(vec2 p0, float t) {
+WaveSample evalGerstnerDisplaced(vec2 p0, float t, float ampScale, float speedScale) {
   vec3 disp = vec3(0.0);
   float swellY = 0.0;
   vec3 tx = vec3(1.0, 0.0, 0.0);

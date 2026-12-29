@@ -11,19 +11,23 @@ function mulberry32(seed) {
   };
 }
 
-// Strategic island & reef placement across the 240x240 Three-unit arena
-// Kept clear of Ref 03 shoal (-60, 0) and Ref 08 mega-wave framing (0, 0)
+// 14 islands & emergent reefs distributed across 320x320 Three-unit arena ([-160, +160])
+// Kept clear of Ref 03 shallow shoal (-60, 0) and Ref 08 mega-wave framing (0, 0)
 export const OBSTACLE_DEFS = [
-  { x: -32, z: -26, radius: 6.2, type: "island", seed: 101, name: "北棕榈岛" },
-  { x: 38,  z: -30, radius: 5.5, type: "island", seed: 202, name: "东礁岛" },
-  { x: -42, z: 34,  radius: 7.0, type: "island", seed: 303, name: "南沙洲" },
-  { x: 46,  z: 36,  radius: 6.4, type: "island", seed: 404, name: "沉船岩岛" },
-  { x: -82, z: -48, radius: 5.8, type: "island", seed: 505, name: "西北礁岛" },
-  { x: 80,  z: -10, radius: 6.0, type: "island", seed: 606, name: "东海孤岛" },
-  { x: -12, z: 42,  radius: 3.4, type: "reef",   seed: 707, name: "中南暗礁" },
-  { x: 18,  z: -48, radius: 3.2, type: "reef",   seed: 808, name: "北海礁石" },
-  { x: -85, z: 45,  radius: 3.8, type: "reef",   seed: 909, name: "西南尖礁" },
-  { x: 78,  z: 68,  radius: 4.0, type: "reef",   seed: 1010, name: "东南礁群" },
+  { x: -34,  z: -32,  radius: 6.4, type: "island", seed: 101, name: "北棕榈岛" },
+  { x: 44,   z: -36,  radius: 5.8, type: "island", seed: 202, name: "东礁岛" },
+  { x: -46,  z: 40,   radius: 7.2, type: "island", seed: 303, name: "南沙洲" },
+  { x: 54,   z: 44,   radius: 6.6, type: "island", seed: 404, name: "沉船岩岛" },
+  { x: -108, z: -64,  radius: 6.5, type: "island", seed: 505, name: "西北礁岛" },
+  { x: 106,  z: -18,  radius: 6.8, type: "island", seed: 606, name: "东海孤岛" },
+  { x: -112, z: 76,   radius: 6.2, type: "island", seed: 1111, name: "西南椰岛" },
+  { x: 104,  z: 96,   radius: 6.5, type: "island", seed: 1212, name: "东南灯塔岛" },
+  { x: 12,   z: -104, radius: 6.0, type: "island", seed: 1313, name: "极北礁岛" },
+  { x: -8,   z: 106,  radius: 6.4, type: "island", seed: 1414, name: "南海环礁" },
+  { x: -14,  z: 48,   radius: 3.4, type: "reef",   seed: 707, name: "中南暗礁" },
+  { x: 24,   z: -56,  radius: 3.3, type: "reef",   seed: 808, name: "北海礁石" },
+  { x: -92,  z: 24,   radius: 3.8, type: "reef",   seed: 909, name: "西海尖礁" },
+  { x: 86,   z: -92,  radius: 4.0, type: "reef",   seed: 1010, name: "东北礁群" },
 ];
 
 function buildIslandVoxelMesh(def) {
@@ -34,8 +38,8 @@ function buildIslandVoxelMesh(def) {
   const voxelSize = 0.55;
   const rVox = Math.round(def.radius / voxelSize);
 
-  const sandLight = 0xe8d99c;
-  const sandMid   = 0xd4c07e;
+  const sandLight = 0xe4d69c;
+  const sandMid   = 0xcfbd80;
   const grassCol  = 0x4ca85a;
   const grassDark = 0x358246;
   const rockLight = 0x7d8a8e;
@@ -64,7 +68,6 @@ function buildIslandVoxelMesh(def) {
       }
     }
 
-    // Add 2-3 voxel palm trees on top
     const treeCount = 2 + Math.floor(rng() * 2);
     for (let t = 0; t < treeCount; t++) {
       const ang = (t / treeCount) * Math.PI * 2 + rng() * 1.2;
@@ -89,7 +92,6 @@ function buildIslandVoxelMesh(def) {
       }
     }
   } else {
-    // Emergent jagged rock reef
     for (let x = -rVox; x <= rVox; x++) {
       for (let z = -rVox; z <= rVox; z++) {
         const d = Math.hypot(x, z) / rVox;
@@ -133,7 +135,7 @@ export function createIslands(scene) {
         float ang = atan(p.y, p.x);
         float wave = 0.05 * sin(ang * 5.0 + uTime * 1.8) + 0.04 * cos(uTime * 2.4 - r * 8.0);
         float ring = smoothstep(0.60, 0.74, r + wave) * smoothstep(0.98, 0.80, r + wave);
-        float alpha = ring * 0.78;
+        float alpha = ring * 0.75;
         if (alpha < 0.05) discard;
         gl_FragColor = vec4(0.90, 0.99, 1.0, alpha);
       }

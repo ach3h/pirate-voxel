@@ -11,9 +11,12 @@ export function createSea(scene) {
 
   const uniforms = {
     uTime: { value: 0 },
+    uAmpScale: { value: 1.0 },
+    uSpeedScale: { value: 1.0 },
+    uAmbientDark: { value: 0.0 },
     uLightDir: { value: new THREE.Vector3(-0.55, 0.78, -0.30).normalize() },
     uSunColor: { value: new THREE.Color(0xe6fcff) },
-    uBoundaryDark: { value: 0.0 }, // Used in R2 for soft-boundary darkening/fog
+    uBoundaryDark: { value: 0.0 },
   };
 
   const waveGLSL = buildWaveGLSL();
@@ -25,6 +28,8 @@ export function createSea(scene) {
     side: THREE.DoubleSide,
     vertexShader: `
       uniform float uTime;
+      uniform float uAmpScale;
+      uniform float uSpeedScale;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vWaveY;
@@ -37,7 +42,7 @@ export function createSea(scene) {
 
       void main() {
         vec4 baseWorld = modelMatrix * vec4(position, 1.0);
-        WaveSample ws = evalGerstnerDisplaced(baseWorld.xz, uTime);
+        WaveSample ws = evalGerstnerDisplaced(baseWorld.xz, uTime, uAmpScale, uSpeedScale);
         vec3 displaced = baseWorld.xyz + ws.disp;
 
         vWorldPos = displaced;
@@ -53,6 +58,7 @@ export function createSea(scene) {
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uAmbientDark;
       uniform vec3 uLightDir;
       uniform vec3 uSunColor;
       uniform float uBoundaryDark;
@@ -67,7 +73,6 @@ export function createSea(scene) {
 
       ${GLSL_SEABED_DEPTH}
 
-      // Primary wind/wave basis injected from waves.js
       const vec2 WIND_DIR = vec2(${Number(WIND_DIR.x).toPrecision(9)}, ${Number(WIND_DIR.z).toPrecision(9)});
 
       float hash21(vec2 p) {
@@ -99,12 +104,9 @@ export function createSea(scene) {
         return v;
       }
 
-      // 4x4 Bayer ordered dithering for crisp pixel-art brushstroke edges (no gaussian blur!)
       float bayer4(vec2 fragCoord) {
         vec2 p = mod(floor(fragCoord), 4.0);
-        int x = int(p.x);
-        int y = int(p.y);
-        int idx = y * 4 + x;
+        int idx = int(p.y) * 4 + int(p.x);
         float m = 0.0;
         if (idx == 0) m = 0.0;   else if (idx == 1) m = 8.0;  else if (idx == 2) m = 2.0;  else if (idx == 3) m = 10.0;
         else if (idx == 4) m = 12.0; else if (idx == 5) m = 4.0; else if (idx == 6) m = 14.0; else if (idx == 7) m = 6.0;
@@ -121,12 +123,12 @@ export function createSea(scene) {
         float bedY = getSeabedY(vWorldPos.xz);
         float waterDepth = max(0.15, vWaveY - bedY);
 
-        // R1.1 Palette: bright turquoise #7fe8d8 -> #3fd6d0 -> cobalt #1a5fb4 -> dark trough
-        vec3 colShallowHi = vec3(0.498, 0.910, 0.847); // #7fe8d8
-        vec3 colShallow   = vec3(0.247, 0.839, 0.816); // #3fd6d0
-        vec3 colMid       = vec3(0.145, 0.625, 0.775); // transition teal-blue
-        vec3 colDeep      = vec3(0.102, 0.373, 0.706); // #1a5fb4 cobalt blue
-        vec3 colTrough    = vec3(0.032, 0.178, 0.425); // distinct dark trough band
+        // Clear turquoise shallow (slightly desaturated for Ref 03 clarity) -> cobalt deep #1a5fb4
+        vec3 colShallowHi = vec3(0.45, 0.85, 0.81);
+        vec3 colShallow   = vec3(0.24, 0.77, 0.77);
+        vec3 colMid       = vec3(0.14, 0.59, 0.74);
+        vec3 colDeep      = vec3(0.102, 0.373, 0.706); // #1a5fb4
+        vec3 colTrough    = vec3(0.032, 0.178, 0.425);
 
         float d1 = smoothstep(1.6, 4.0, waterDepth);
         float d2 = smoothstep(3.6, 7.2, waterDepth);
@@ -134,85 +136,95 @@ export function createSea(scene) {
         waterCol = mix(waterCol, colMid, d1);
         waterCol = mix(waterCol, colDeep, d2);
 
-        // Subtle organic mottling
         float patchNoise = fbm(vWorldPos.xz * 0.065 + vec2(uTime * 0.04, -uTime * 0.03));
         waterCol = mix(waterCol * 0.90, waterCol * 1.10, patchNoise);
 
-        // Wrapped primary wave phase in [-PI, +PI], 0 = exact wave crest,
-        // >0 = leading front face (direction of wave travel), <0 = trailing back slope
         float phase = mod(vPrimaryTheta + 3.14159265, 6.2831853) - 3.14159265;
 
-        // --- Distinct dark trough band directly ahead of the wave wall (phase in [0.18 .. 1.45]) ---
+        // Distinct dark trough band directly ahead of wave wall
         float troughBand = smoothstep(0.12, 0.42, phase) * smoothstep(1.65, 0.78, phase);
         float ndl = clamp(dot(N, uLightDir), 0.0, 1.0);
         waterCol = mix(waterCol, colTrough, troughBand * 0.78);
 
-        // Subtle turquoise subsurface light on the upper back slope just behind crest
         float sss = smoothstep(-1.1, -0.15, phase) * smoothstep(0.12, -0.05, phase);
-        waterCol = mix(waterCol, vec3(0.28, 0.88, 0.86), sss * 0.34);
+        waterCol = mix(waterCol, vec3(0.26, 0.84, 0.83), sss * 0.30);
 
         waterCol *= (0.82 + 0.25 * ndl);
 
-        // Fresnel sheen
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
-        waterCol = mix(waterCol, vec3(0.45, 0.85, 0.95), fresnel * 0.20);
+        waterCol = mix(waterCol, vec3(0.45, 0.83, 0.93), fresnel * 0.18);
 
-        // --- Narrow crisp wave foam band (8-10% of wavelength = ~0.50-0.63 rad phase width) ---
-        // Local coordinates aligned with wave travel (along = wind dir, perp = along ridge)
+        // --- R3 Mega-wave foam: jagged leading edge, +/-40% width variation along ridge,
+        //     internal tumbling dark streaks, and trailing streaky breakup (Ref 08 left) ---
         vec2 perpDir = vec2(-WIND_DIR.y, WIND_DIR.x);
         float along = dot(vWorldPos.xz, WIND_DIR);
         float perp  = dot(vWorldPos.xz, perpDir);
 
-        float nEdge = fbm(vec2(along * 0.24 - uTime * 0.5, perp * 0.28));
-        float nStreak = fbm(vec2(along * 0.14 - uTime * 0.35, perp * 0.72)); // stretched along wave travel
+        // Width variation along the wave ridge: +/-40% (multiplier in [0.60, 1.40])
+        float nWidth = fbm(vec2(perp * 0.065, uTime * 0.12));
+        float widthMod = 0.60 + nWidth * 0.80;
 
-        // Asymmetric foam profile:
-        // Leading edge (phase > 0): sharp hard white edge around phase = +0.16..+0.24
-        float jitterPhase = phase + (nEdge - 0.5) * 0.20;
-        float frontCut = 1.0 - step(0.19, jitterPhase + (dither - 0.5) * 0.045);
+        // Jagged / toothy leading edge noise
+        float nJagLow  = fbm(vec2(perp * 0.22, along * 0.18 - uTime * 0.35));
+        float nJagHigh = vnoise(vec2(perp * 0.85, along * 0.45 - uTime * 0.6));
+        float frontJitter = (nJagLow - 0.5) * 0.22 + (nJagHigh - 0.5) * 0.13;
 
-        // Core narrow bright band: phase in [-0.30 .. +0.19] (~8% of 2*PI = 0.50 rad!)
-        float coreBand = smoothstep(-0.34, -0.10, jitterPhase) * frontCut;
-        float corePixel = step(0.42 + (dither - 0.5) * 0.30, coreBand + (nEdge - 0.45) * 0.35);
+        float frontLimit = 0.18 + frontJitter;
+        float frontCut = 1.0 - step(frontLimit, phase + (dither - 0.5) * 0.04);
 
-        // Bright hard leading-edge highlight rim (top of steep front slope)
-        float leadHighlight = smoothstep(-0.04, 0.08, jitterPhase) * frontCut;
+        // Back boundary of core foam varies +/-40% via widthMod
+        float backLimit = -0.28 * widthMod + (nJagLow - 0.5) * 0.12;
+        float coreBand = smoothstep(backLimit - 0.08, backLimit + 0.12, phase) * frontCut;
+        float corePixel = step(0.44 + (dither - 0.5) * 0.30, coreBand + (nJagLow - 0.46) * 0.32);
 
-        // Trailing back-slope streaky breakup: phase in [-0.88 .. -0.22]
-        float trailZone = smoothstep(-0.92, -0.26, phase) * (1.0 - smoothstep(-0.22, -0.02, phase));
-        float trailSignal = trailZone * (0.28 + 0.92 * nStreak);
-        float trailFoam = step(0.56 + (dither - 0.5) * 0.34, trailSignal) * 0.72;
+        // Internal tumbling dark veins inside the white foam (breaks up flat white)
+        float nSwirl = fbm(vec2(along * 0.42 - uTime * 0.65, perp * 0.36 + sin(along * 0.3) * 0.5));
+        float darkMottle = step(0.56 + (dither - 0.5) * 0.22, nSwirl) * corePixel * (1.0 - smoothstep(frontLimit - 0.09, frontLimit, phase));
 
-        // --- Deep-water wind streaks between wave walls (<= 5% coverage, aligned with wind) ---
+        // Bright hard leading-edge crest lip
+        float leadHighlight = smoothstep(frontLimit - 0.11, frontLimit - 0.02, phase) * frontCut;
+
+        // Trailing back-slope streaky foam ribbons
+        float nStreak = fbm(vec2(along * 0.14 - uTime * 0.35, perp * 0.78));
+        float trailStart = backLimit - 0.58 * widthMod;
+        float trailZone = smoothstep(trailStart, backLimit, phase) * (1.0 - smoothstep(backLimit, backLimit + 0.14, phase));
+        float trailSignal = trailZone * (0.26 + 0.96 * nStreak);
+        float trailFoam = step(0.54 + (dither - 0.5) * 0.34, trailSignal) * 0.74;
+
+        // Deep-water wind streaks (<= 5% coverage)
         vec2 windUv = vec2(along * 0.075 - uTime * 0.14, perp * 0.48);
         float wNoise = fbm(windUv);
         float deepMask = smoothstep(3.2, 5.2, waterDepth) * (1.0 - corePixel) * (1.0 - trailZone);
-        // Very high threshold so coverage stays ~2-4% (<= 5%)
-        float windStreak = step(0.735 + (dither - 0.5) * 0.06, wNoise) * deepMask * 0.58;
+        float windStreak = step(0.74 + (dither - 0.5) * 0.06, wNoise) * deepMask * 0.56;
 
         float totalFoam = clamp(max(corePixel, max(trailFoam, windStreak)), 0.0, 1.0);
 
-        vec3 colFoamBright = vec3(0.97, 1.00, 1.00); // hard leading-edge bright white
-        vec3 colFoamMid    = vec3(0.84, 0.97, 0.98);
-        vec3 colFoamTrail  = vec3(0.62, 0.92, 0.95);
+        vec3 colFoamBright = vec3(0.97, 1.00, 1.00);
+        vec3 colFoamMid    = vec3(0.84, 0.96, 0.97);
+        vec3 colFoamDark   = vec3(0.46, 0.79, 0.88); // tumbling dark cyan-blue pocket inside foam
+        vec3 colFoamTrail  = vec3(0.60, 0.90, 0.94);
+
         vec3 foamCol = mix(colFoamTrail, colFoamMid, corePixel);
+        foamCol = mix(foamCol, colFoamDark, darkMottle * 0.72);
         foamCol = mix(foamCol, colFoamBright, leadHighlight * corePixel);
 
         vec3 finalCol = mix(waterCol, foamCol, totalFoam);
 
-        // Tiny crisp sun sparkles
+        // Tiny sun sparkles
         vec3 H = normalize(uLightDir + V);
         float spec = pow(max(dot(N, H), 0.0), 120.0);
         float glintNoise = hash21(floor(vWorldPos.xz * 1.1) + floor(uTime * 1.4));
         float sparkle = step(0.995, glintNoise) * smoothstep(0.08, 0.42, spec + 0.15);
-        finalCol += uSunColor * (spec * 0.16 + sparkle * 0.65);
+        finalCol += uSunColor * (spec * 0.16 + sparkle * 0.62);
 
-        // Boundary fog/darkening hook (0 in R1.1, driven in R2 near map edges)
+        // Weather darkening (rain/storm)
+        finalCol *= (1.0 - uAmbientDark * 0.55);
+
+        // Soft boundary fog/darkening
         if (uBoundaryDark > 0.001) {
           finalCol = mix(finalCol, vec3(0.05, 0.14, 0.26), uBoundaryDark * 0.65);
         }
 
-        // Steep depth-based transparency: nearly fully clear when waterDepth < 2.0 units
         float depthAlpha = mix(0.10, 0.90, smoothstep(1.85, 5.2, waterDepth));
         float alpha = clamp(max(depthAlpha, max(totalFoam * 0.96, troughBand * 0.86)), 0.10, 0.97);
 
@@ -237,7 +249,7 @@ export function createSea(scene) {
   };
 }
 
-export function runGpuJsWaveConsistencyTest(renderer, t = 12.345) {
+export function runGpuJsWaveConsistencyTest(renderer, t = 12.345, ampScale = 1.0, speedScale = 1.0) {
   const N = 64;
   const points = [];
   for (let i = 0; i < N; i++) {
@@ -253,127 +265,69 @@ export function runGpuJsWaveConsistencyTest(renderer, t = 12.345) {
   const hasFloatRT = isWebGL2 && renderer.extensions.has("EXT_color_buffer_float");
 
   let gpuDx, gpuDy, gpuDz, gpuSwellY;
-  let encodingLabel = "";
+  let encodingLabel = hasFloatRT ? "RGBA32F (WebGL2 FloatType)" : "RGBA8-24bit fallback";
 
-  if (hasFloatRT) {
-    encodingLabel = "RGBA32F (WebGL2 FloatType)";
-    const rt = new THREE.WebGLRenderTarget(N, 1, {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      format: THREE.RGBAFormat,
-      type: THREE.FloatType,
-      depthBuffer: false,
-      stencilBuffer: false,
-    });
+  const rt = new THREE.WebGLRenderTarget(N, 1, {
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    format: THREE.RGBAFormat,
+    type: hasFloatRT ? THREE.FloatType : THREE.UnsignedByteType,
+    depthBuffer: false,
+    stencilBuffer: false,
+  });
 
-    const verifyScene = new THREE.Scene();
-    const verifyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const verifyMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: t },
-        uPoints: { value: sampleVecs },
-      },
-      vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: `
-        precision highp float;
-        uniform float uTime;
-        uniform vec2 uPoints[${N}];
-        ${waveGLSL}
-        void main() {
-          int idx = int(floor(gl_FragCoord.x));
-          vec2 p0 = vec2(0.0);
-          for (int i = 0; i < ${N}; i++) {
-            if (i == idx) p0 = uPoints[i];
-          }
-          WaveSample ws = evalGerstnerDisplaced(p0, uTime);
-          gl_FragColor = vec4(ws.disp.x, ws.disp.y, ws.disp.z, ws.swellY);
+  const verifyScene = new THREE.Scene();
+  const verifyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const verifyMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: t },
+      uAmpScale: { value: ampScale },
+      uSpeedScale: { value: speedScale },
+      uPoints: { value: sampleVecs },
+    },
+    vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `
+      precision highp float;
+      uniform float uTime;
+      uniform float uAmpScale;
+      uniform float uSpeedScale;
+      uniform vec2 uPoints[${N}];
+      ${waveGLSL}
+      void main() {
+        int idx = int(floor(gl_FragCoord.x));
+        vec2 p0 = vec2(0.0);
+        for (int i = 0; i < ${N}; i++) {
+          if (i == idx) p0 = uPoints[i];
         }
-      `,
-    });
-
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), verifyMat);
-    verifyScene.add(quad);
-
-    const prevTarget = renderer.getRenderTarget();
-    renderer.setRenderTarget(rt);
-    renderer.render(verifyScene, verifyCam);
-    const buf = new Float32Array(N * 4);
-    renderer.readRenderTargetPixels(rt, 0, 0, N, 1, buf);
-    renderer.setRenderTarget(prevTarget);
-
-    rt.dispose();
-    verifyMat.dispose();
-    quad.geometry.dispose();
-
-    gpuDx = new Float64Array(N);
-    gpuDy = new Float64Array(N);
-    gpuDz = new Float64Array(N);
-    gpuSwellY = new Float64Array(N);
-    for (let i = 0; i < N; i++) {
-      gpuDx[i] = buf[i * 4];
-      gpuDy[i] = buf[i * 4 + 1];
-      gpuDz[i] = buf[i * 4 + 2];
-      gpuSwellY[i] = buf[i * 4 + 3];
-    }
-  } else {
-    encodingLabel = "RGBA8-24bit fallback";
-    const RANGE = 16.0;
-    function runChannelPass(channelExpr) {
-      const rt = new THREE.WebGLRenderTarget(N, 1, {
-        minFilter: THREE.NearestFilter,
-        magFilter: THREE.NearestFilter,
-        format: THREE.RGBAFormat,
-        type: THREE.UnsignedByteType,
-        depthBuffer: false,
-        stencilBuffer: false,
-      });
-      const verifyScene = new THREE.Scene();
-      const verifyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-      const verifyMat = new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: t }, uPoints: { value: sampleVecs } },
-        vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-        fragmentShader: `
-          precision highp float;
-          uniform float uTime;
-          uniform vec2 uPoints[${N}];
-          ${waveGLSL}
-          vec4 encodeFloat24(float v) {
-            float norm = clamp((v + ${RANGE.toFixed(1)}) / ${(RANGE * 2).toFixed(1)}, 0.0, 1.0);
-            float scaled = norm * 16777215.0;
-            float r = floor(scaled / 65536.0);
-            float g = floor(mod(scaled, 65536.0) / 256.0);
-            float b = floor(mod(scaled, 256.0));
-            return vec4(r / 255.0, g / 255.0, b / 255.0, 1.0);
-          }
-          void main() {
-            int idx = int(floor(gl_FragCoord.x));
-            vec2 p0 = vec2(0.0);
-            for (int i = 0; i < ${N}; i++) { if (i == idx) p0 = uPoints[i]; }
-            WaveSample ws = evalGerstnerDisplaced(p0, uTime);
-            gl_FragColor = encodeFloat24(${channelExpr});
-          }
-        `,
-      });
-      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), verifyMat);
-      verifyScene.add(quad);
-      const prevTarget = renderer.getRenderTarget();
-      renderer.setRenderTarget(rt);
-      renderer.render(verifyScene, verifyCam);
-      const buf = new Uint8Array(N * 4);
-      renderer.readRenderTargetPixels(rt, 0, 0, N, 1, buf);
-      renderer.setRenderTarget(prevTarget);
-      rt.dispose(); verifyMat.dispose(); quad.geometry.dispose();
-      const out = new Float64Array(N);
-      for (let i = 0; i < N; i++) {
-        const norm = (buf[i * 4] * 65536 + buf[i * 4 + 1] * 256 + buf[i * 4 + 2]) / 16777215.0;
-        out[i] = norm * (RANGE * 2) - RANGE;
+        WaveSample ws = evalGerstnerDisplaced(p0, uTime, uAmpScale, uSpeedScale);
+        gl_FragColor = vec4(ws.disp.x, ws.disp.y, ws.disp.z, ws.swellY);
       }
-      return out;
-    }
-    gpuDx = runChannelPass("ws.disp.x");
-    gpuDy = runChannelPass("ws.disp.y");
-    gpuDz = runChannelPass("ws.disp.z");
-    gpuSwellY = runChannelPass("ws.swellY");
+    `,
+  });
+
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), verifyMat);
+  verifyScene.add(quad);
+
+  const prevTarget = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt);
+  renderer.render(verifyScene, verifyCam);
+  const buf = new Float32Array(N * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, N, 1, buf);
+  renderer.setRenderTarget(prevTarget);
+
+  rt.dispose();
+  verifyMat.dispose();
+  quad.geometry.dispose();
+
+  gpuDx = new Float64Array(N);
+  gpuDy = new Float64Array(N);
+  gpuDz = new Float64Array(N);
+  gpuSwellY = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    gpuDx[i] = buf[i * 4];
+    gpuDy[i] = buf[i * 4 + 1];
+    gpuDz[i] = buf[i * 4 + 2];
+    gpuSwellY[i] = buf[i * 4 + 3];
   }
 
   let maxErrY = 0;
@@ -381,11 +335,10 @@ export function runGpuJsWaveConsistencyTest(renderer, t = 12.345) {
   let maxErrXZ = 0;
   let sumSqY = 0;
   let maxWorldInvertErr = 0;
-  const samples = [];
 
   for (let i = 0; i < N; i++) {
     const [x0, z0] = points[i];
-    const js = evalGerstnerDisplaced(x0, z0, t);
+    const js = evalGerstnerDisplaced(x0, z0, t, ampScale, speedScale);
 
     const errY = Math.abs(gpuDy[i] - js.y);
     const errSwell = Math.abs(gpuSwellY[i] - js.swellY);
@@ -396,34 +349,22 @@ export function runGpuJsWaveConsistencyTest(renderer, t = 12.345) {
     if (errXZ > maxErrXZ) maxErrXZ = errXZ;
     sumSqY += errY * errY;
 
-    const inv = sampleWaveAtWorld(js.x, js.z, t);
+    const inv = sampleWaveAtWorld(js.x, js.z, t, 4, ampScale, speedScale);
     const invErr = Math.abs(inv.y - js.y);
     if (invErr > maxWorldInvertErr) maxWorldInvertErr = invErr;
-
-    if (i < 6) {
-      samples.push({
-        x0: +x0.toFixed(2),
-        z0: +z0.toFixed(2),
-        jsY: +js.y.toFixed(6),
-        gpuY: +gpuDy[i].toFixed(6),
-        errY: +errY.toFixed(7),
-        jsSwellY: +js.swellY.toFixed(6),
-        gpuSwellY: +gpuSwellY[i].toFixed(6),
-      });
-    }
   }
 
   return {
     sampleCount: N,
     time: t,
+    ampScale,
+    speedScale,
     encoding: encodingLabel,
-    hasFloatRT,
     maxErrY,
     rmsErrY: Math.sqrt(sumSqY / N),
     maxErrSwellY,
     maxErrXZ,
     maxWorldInvertErr,
     passed: maxErrY < 1e-3 && maxErrSwellY < 1e-3 && maxErrXZ < 1e-3 && maxWorldInvertErr < 1e-3,
-    samples,
   };
 }

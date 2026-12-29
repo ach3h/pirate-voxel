@@ -3,9 +3,10 @@ import { createSeabed } from "./seabed.js";
 import { createSea, runGpuJsWaveConsistencyTest } from "./sea.js";
 import { createVoxelShip } from "./ship.js";
 import { createIslands } from "./islands.js";
+import { createCombatSystem } from "./combat.js";
 import { createPixelPipeline } from "./pixelPass.js";
 import { WORLD_SCALE, WIND_DIR, PRIMARY_WAVE_ANGLE_DEG, sampleWaveAtWorld } from "./waves.js";
-import { MAP_HALF, BOUNDARY_CFG } from "./balance.js";
+import { MAP_HALF, BOUNDARY_CFG, WEATHER_CONFIGS, CANNON_CFG } from "./balance.js";
 
 // --- Renderer ---
 const canvas = document.getElementById("game-canvas");
@@ -19,8 +20,8 @@ renderer.setPixelRatio(1);
 renderer.setClearColor(0x14539c, 1);
 
 const scene = new THREE.Scene();
-// Soft distance fog (intensified when ship enters soft boundary zone)
 const baseFogColor = new THREE.Color(0x14539c);
+const nightFogColor = new THREE.Color(0x0b1f3a);
 const warnFogColor = new THREE.Color(0x071a33);
 scene.fog = new THREE.FogExp2(0x14539c, 0.0012);
 
@@ -32,8 +33,8 @@ scene.add(sunLight);
 const hemiLight = new THREE.HemisphereLight(0xc2f2fa, 0x2c6e85, 0.88);
 scene.add(hemiLight);
 
-// --- Camera (Perspective, 65 deg pitch, FOV 35, smooth follow + velocity lookahead) ---
-const camera = new THREE.PerspectiveCamera(35, 4 / 3, 1, 380);
+// --- Camera ---
+const camera = new THREE.PerspectiveCamera(35, 4 / 3, 1, 420);
 
 const camState = {
   targetX: 0,
@@ -59,9 +60,11 @@ function updateCameraImmediate() {
 const seabed = createSeabed(scene);
 const sea = createSea(scene);
 const islands = createIslands(scene);
+const combat = createCombatSystem(scene);
 
-// Player ship (loads real art ship_player.vox)
+// Player ship
 const playerShip = createVoxelShip(scene, {
+  name: "玩家船",
   voxUrl: "./assets/vox/ships/ship_player.vox",
   voxelSize: 0.12,
   yPivotOffset: 8,
@@ -69,18 +72,57 @@ const playerShip = createVoxelShip(scene, {
   enableSplash: true,
 });
 
-// Second reference ship (loads ship_enemy_brig.vox, visible in Ref 08 preset)
-const secondShip = createVoxelShip(scene, {
+// Two slow-cruising enemy target ships for R3 broadside hit & wave-blocking tests
+const targetBrig = createVoxelShip(scene, {
+  name: "双桅靶船",
   voxUrl: "./assets/vox/ships/ship_enemy_brig.vox",
   voxelSize: 0.12,
   yPivotOffset: 7,
+  radius: 1.8,
+  maxHp: 80,
+  foamScale: 0.88,
   enableWake: false,
   enableSplash: false,
   fallbackOptions: { sailAccent: 0xd94338, hullMid: 0x7d4c2a },
 });
-secondShip.group.visible = false;
+targetBrig.respawnPos = { x: 4, z: -2 };
+targetBrig.cruise = { cx: 4, cz: -2, rx: 14, rz: 10, speed: 0.22, phase: 0.0 };
 
-// --- 1/3 Resolution Pixelation Pipeline ---
+const targetSloop = createVoxelShip(scene, {
+  name: "快船靶船",
+  voxUrl: "./assets/vox/ships/ship_enemy_sloop.vox",
+  voxelSize: 0.12,
+  yPivotOffset: 6,
+  radius: 1.4,
+  maxHp: 45,
+  foamScale: 0.72,
+  enableWake: false,
+  enableSplash: false,
+  fallbackOptions: { sailAccent: 0x2e86de, hullMid: 0x7a5130 },
+});
+targetSloop.respawnPos = { x: -44, z: -6 };
+targetSloop.cruise = { cx: -44, cz: -6, rx: 12, rz: 9, speed: 0.28, phase: 1.8 };
+
+const targetShips = [targetBrig, targetSloop];
+
+// --- Weather state ---
+const WEATHER_ORDER = ["sunny", "rain", "storm"];
+let currentWeather = WEATHER_CONFIGS.sunny;
+
+function setWeather(id) {
+  currentWeather = WEATHER_CONFIGS[id] || WEATHER_CONFIGS.sunny;
+  sea.uniforms.uAmpScale.value = currentWeather.ampScale;
+  sea.uniforms.uSpeedScale.value = currentWeather.speedScale;
+  sea.uniforms.uAmbientDark.value = currentWeather.ambientDark;
+  seabed.uniforms.uAmbientDark.value = currentWeather.ambientDark;
+
+  const bright = 1.0 - currentWeather.ambientDark * 0.65;
+  sunLight.intensity = 1.38 * bright;
+  hemiLight.intensity = 0.88 * bright;
+  syncUiValues();
+}
+
+// --- Pixelation Pipeline ---
 const pixelPass = createPixelPipeline(renderer, 3);
 
 function handleResize() {
@@ -98,25 +140,28 @@ window.addEventListener("resize", handleResize);
 // --- Modes & Presets ---
 let simTime = 0;
 let paused = false;
-let activeMode = "play"; // "play" | "shallow" | "megawave"
+let activeMode = "play";
 
 function applyPreset(name) {
   activeMode = name;
+  combat.reset();
   if (name === "play") {
     camState.followPlayer = true;
     camState.pitchDeg = 65;
     camState.distance = 54;
-    playerShip.x = -20;
+    playerShip.x = -14;
     playerShip.z = 8;
     playerShip.vx = 0;
     playerShip.vz = -14;
-    playerShip.heading = 0.25;
+    playerShip.heading = 0.15;
     playerShip.setSailLevel(1);
-    playerShip.wake?.seedBehind(playerShip.x, playerShip.z, playerShip.heading, 14, simTime);
-    secondShip.group.visible = false;
+    playerShip.wake?.seedBehind(playerShip.x, playerShip.z, playerShip.heading, 14, simTime, currentWeather.ampScale, currentWeather.speedScale);
+    targetBrig.group.visible = true;
+    targetSloop.group.visible = true;
     camState.targetX = playerShip.x;
     camState.targetZ = playerShip.z;
   } else if (name === "shallow") {
+    setWeather("sunny");
     camState.followPlayer = false;
     simTime = 0.0;
     camState.targetX = -60.0;
@@ -130,8 +175,10 @@ function applyPreset(name) {
     playerShip.heading = 0.08;
     playerShip.setSailLevel(1);
     playerShip.wake?.seedBehind(playerShip.x, playerShip.z, playerShip.heading, 16, simTime);
-    secondShip.group.visible = false;
+    targetBrig.group.visible = false;
+    targetSloop.group.visible = false;
   } else if (name === "megawave") {
+    setWeather("sunny");
     camState.followPlayer = false;
     simTime = 2.2;
     let bestX = -8;
@@ -153,16 +200,17 @@ function applyPreset(name) {
     playerShip.setSailLevel(2);
     playerShip.wake?.seedBehind(playerShip.x, playerShip.z, playerShip.heading, 18, simTime);
 
-    secondShip.group.visible = true;
-    secondShip.x = bestX + 21.0;
-    secondShip.z = 5.5;
-    secondShip.heading = 0.14;
+    targetBrig.group.visible = true;
+    targetBrig.x = bestX + 21.0;
+    targetBrig.z = 5.5;
+    targetBrig.heading = 0.14;
+    targetSloop.group.visible = false;
   }
   updateCameraImmediate();
   syncUiValues();
 }
 
-// --- Input: W/S sail gear, A/D rudder, 1/2/3 modes, Space pause, H toggle debug ---
+// --- Input: W/S sail, A/D rudder, Q/E broadside, T weather, 1/2/3 modes, Space pause, H debug ---
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
   if (!keys.has(e.code)) {
@@ -172,6 +220,13 @@ window.addEventListener("keydown", (e) => {
     } else if (e.code === "KeyS" || e.code === "ArrowDown") {
       playerShip.setSailLevel(playerShip.sailLevel - 1);
       syncUiValues();
+    } else if (e.code === "KeyQ") {
+      combat.fireBroadside(playerShip, -1);
+    } else if (e.code === "KeyE") {
+      combat.fireBroadside(playerShip, +1);
+    } else if (e.code === "KeyT") {
+      const idx = (WEATHER_ORDER.indexOf(currentWeather.id) + 1) % WEATHER_ORDER.length;
+      setWeather(WEATHER_ORDER[idx]);
     } else if (e.key === "1") {
       applyPreset("shallow");
     } else if (e.key === "2") {
@@ -190,7 +245,7 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
-// --- HUD Wiring ---
+// --- HUD ---
 const SAIL_NAMES = ["停帆 (0)", "半帆 (1)", "满帆 (2)"];
 
 function syncUiValues() {
@@ -208,30 +263,74 @@ function syncUiValues() {
   document.querySelectorAll("[data-scale]").forEach((btn) => {
     btn.classList.toggle("active", Number(btn.dataset.scale) === pixelPass.pixelScale);
   });
-  const sailEl = document.getElementById("hud-sail");
-  if (sailEl) sailEl.textContent = SAIL_NAMES[playerShip.sailLevel];
+  document.querySelectorAll("[data-weather]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.weather === currentWeather.id);
+  });
+}
+
+const tmpProj = new THREE.Vector3();
+function updateTargetHpBars() {
+  const layer = document.getElementById("hp-layer");
+  if (!layer) return;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+
+  targetShips.forEach((tgt, idx) => {
+    let el = document.getElementById(`tgt-hp-${idx}`);
+    if (!el) {
+      el = document.createElement("div");
+      el.id = `tgt-hp-${idx}`;
+      el.className = "tgt-hp";
+      el.innerHTML = `<div class="tgt-name"></div><div class="tgt-bar"><div class="tgt-fill"></div></div>`;
+      layer.appendChild(el);
+    }
+    if (!tgt.group.visible || activeMode !== "play") {
+      el.style.display = "none";
+      return;
+    }
+    tmpProj.set(tgt.x, tgt.group.position.y + 6.5, tgt.z);
+    tmpProj.project(camera);
+    if (tmpProj.z > 1 || tmpProj.x < -1.1 || tmpProj.x > 1.1 || tmpProj.y < -1.1 || tmpProj.y > 1.1) {
+      el.style.display = "none";
+      return;
+    }
+    const sx = (tmpProj.x * 0.5 + 0.5) * w;
+    const sy = (-tmpProj.y * 0.5 + 0.5) * h;
+    el.style.display = "block";
+    el.style.left = `${sx.toFixed(1)}px`;
+    el.style.top = `${sy.toFixed(1)}px`;
+    el.querySelector(".tgt-name").textContent = `${tgt.name} ${tgt.hp}/${tgt.maxHp}`;
+    el.querySelector(".tgt-fill").style.width = `${Math.round((tgt.hp / tgt.maxHp) * 100)}%`;
+  });
 }
 
 function updateLiveHud() {
   const sailEl = document.getElementById("hud-sail");
   const spdEl = document.getElementById("hud-speed");
   const windEl = document.getElementById("hud-wind");
-  const surfEl = document.getElementById("hud-surf");
+  const weatherEl = document.getElementById("hud-weather");
+  const portEl = document.getElementById("hud-port");
+  const stbdEl = document.getElementById("hud-stbd");
+  const statsEl = document.getElementById("hud-combat-stats");
   const arrowEl = document.getElementById("wind-arrow");
   const warnEl = document.getElementById("boundary-warning");
 
   if (sailEl) sailEl.textContent = SAIL_NAMES[playerShip.sailLevel];
   if (spdEl) spdEl.textContent = `${Math.round(playerShip.speed / WORLD_SCALE)} px/s`;
   if (windEl) windEl.textContent = `${playerShip.windLabel} ×${playerShip.windFactor.toFixed(2)}`;
-  if (surfEl) surfEl.textContent = playerShip.surfState;
+  if (weatherEl) weatherEl.textContent = `${currentWeather.label} (bS=${currentWeather.blockScale.toFixed(2)})`;
+  if (portEl) portEl.textContent = combat.state.portCd > 0 ? `${combat.state.portCd.toFixed(1)}s` : "就绪";
+  if (stbdEl) stbdEl.textContent = combat.state.stbdCd > 0 ? `${combat.state.stbdCd.toFixed(1)}s` : "就绪";
+  if (statsEl) {
+    const st = combat.state.stats;
+    statsEl.textContent = `射${st.fired} · 中${st.hits} · 浪挡${st.blocked}`;
+  }
   if (arrowEl) {
-    // Rotate compass arrow to show wind direction on screen
     const deg = (Math.atan2(WIND_DIR.z, WIND_DIR.x) * 180) / Math.PI + 90;
     arrowEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
   }
-  if (warnEl) {
-    warnEl.classList.toggle("visible", playerShip.boundaryWarning);
-  }
+  if (warnEl) warnEl.classList.toggle("visible", playerShip.boundaryWarning);
+  updateTargetHpBars();
 }
 
 document.querySelectorAll("[data-preset]").forEach((btn) => {
@@ -246,36 +345,47 @@ document.querySelectorAll("[data-scale]").forEach((btn) => {
     syncUiValues();
   });
 });
+document.querySelectorAll("[data-weather]").forEach((btn) => {
+  btn.addEventListener("click", () => setWeather(btn.dataset.weather));
+});
 
 const pitchInput = document.getElementById("ctrl-pitch");
-if (pitchInput) {
-  pitchInput.addEventListener("input", () => {
-    camState.pitchDeg = Number(pitchInput.value);
-    updateCameraImmediate();
-    syncUiValues();
-  });
-}
+if (pitchInput) pitchInput.addEventListener("input", () => { camState.pitchDeg = Number(pitchInput.value); updateCameraImmediate(); syncUiValues(); });
 const distInput = document.getElementById("ctrl-dist");
-if (distInput) {
-  distInput.addEventListener("input", () => {
-    camState.distance = Number(distInput.value);
-    updateCameraImmediate();
-    syncUiValues();
-  });
-}
+if (distInput) distInput.addEventListener("input", () => { camState.distance = Number(distInput.value); updateCameraImmediate(); syncUiValues(); });
 
 const verifyBtn = document.getElementById("btn-verify");
 if (verifyBtn) {
   verifyBtn.addEventListener("click", () => {
-    const res = runGpuJsWaveConsistencyTest(renderer, simTime || 12.345);
+    const res = runGpuJsWaveConsistencyTest(renderer, simTime || 12.345, currentWeather.ampScale, currentWeather.speedScale);
     const out = document.getElementById("verify-out");
-    if (out) {
-      out.textContent = `${res.passed ? "PASS" : "FAIL"} | maxErrY=${res.maxErrY.toExponential(2)} | invErr=${res.maxWorldInvertErr.toExponential(2)}`;
-    }
+    if (out) out.textContent = `${res.passed ? "PASS" : "FAIL"} | maxErrY=${res.maxErrY.toExponential(2)} | invErr=${res.maxWorldInvertErr.toExponential(2)}`;
   });
 }
 
 // --- Step & Render ---
+function updateTargetCruising(dt) {
+  for (const tgt of targetShips) {
+    tgt.updateHitVisuals(dt);
+    if (!tgt.group.visible) continue;
+    if (activeMode === "play" && !tgt.sinking && tgt.cruise) {
+      const c = tgt.cruise;
+      const ang = simTime * c.speed + c.phase;
+      const nx = c.cx + Math.cos(ang) * c.rx;
+      const nz = c.cz + Math.sin(ang) * c.rz;
+      const dx = nx - tgt.x;
+      const dz = nz - tgt.z;
+      tgt.x = nx;
+      tgt.z = nz;
+      if (Math.hypot(dx, dz) > 1e-4) {
+        tgt.heading = Math.atan2(-dx, -dz);
+      }
+      tgt.speed = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
+    }
+    tgt.updateBuoyancy(simTime, currentWeather.ampScale, currentWeather.speedScale);
+  }
+}
+
 function stepSimulation(dt, manualInput = null) {
   simTime += dt;
   const input = manualInput || {
@@ -284,7 +394,7 @@ function stepSimulation(dt, manualInput = null) {
   };
 
   if (activeMode === "play") {
-    playerShip.stepPhysics(dt, input, islands.obstacles, simTime);
+    playerShip.stepPhysics(dt, input, islands.obstacles, simTime, currentWeather.ampScale, currentWeather.speedScale);
     if (camState.followPlayer) {
       const desiredX = playerShip.x + playerShip.vx * camState.lookAheadFactor;
       const desiredZ = playerShip.z + playerShip.vz * camState.lookAheadFactor;
@@ -293,16 +403,18 @@ function stepSimulation(dt, manualInput = null) {
       camState.targetZ += (desiredZ - camState.targetZ) * smooth;
     }
   } else {
-    playerShip.updateBuoyancy(simTime);
-    playerShip.wake?.rebuildGeometry(simTime);
-    if (secondShip.group.visible) secondShip.updateBuoyancy(simTime);
+    playerShip.updateBuoyancy(simTime, currentWeather.ampScale, currentWeather.speedScale);
+    playerShip.wake?.rebuildGeometry(simTime, currentWeather.ampScale, currentWeather.speedScale);
   }
 
-  // Soft boundary sea darkening & fog feedback
+  updateTargetCruising(dt);
+  combat.update(dt, simTime, currentWeather, targetShips, islands.obstacles);
+
   const bi = playerShip.boundaryIntensity;
   sea.uniforms.uBoundaryDark.value = bi;
-  scene.fog.density = 0.0012 + bi * 0.011;
-  scene.fog.color.copy(baseFogColor).lerp(warnFogColor, bi * 0.85);
+  const weatherFog = baseFogColor.clone().lerp(nightFogColor, currentWeather.ambientDark);
+  scene.fog.density = 0.0012 + currentWeather.ambientDark * 0.002 + bi * 0.011;
+  scene.fog.color.copy(weatherFog).lerp(warnFogColor, bi * 0.85);
   renderer.setClearColor(scene.fog.color, 1);
 
   seabed.update(simTime);
@@ -332,6 +444,8 @@ const api = {
   WORLD_SCALE,
   MAP_HALF,
   BOUNDARY_CFG,
+  CANNON_CFG,
+  WEATHER_CONFIGS,
   PRIMARY_WAVE_ANGLE_DEG,
   renderer,
   scene,
@@ -339,10 +453,15 @@ const api = {
   camState,
   pixelPass,
   playerShip,
-  secondShip,
+  targetBrig,
+  targetSloop,
+  targetShips,
   islands,
   seabed,
   sea,
+  combat,
+  get currentWeather() { return currentWeather; },
+  setWeather,
   applyPreset,
   setPaused(v) { paused = v; },
   setTime(t) { simTime = t; },
@@ -353,6 +472,8 @@ const api = {
   setPlayHudVisible(visible) {
     const ph = document.getElementById("play-hud");
     if (ph) ph.classList.toggle("hidden", !visible);
+    const hl = document.getElementById("hp-layer");
+    if (hl) hl.style.display = visible ? "block" : "none";
   },
   setPixelScale(sc) {
     pixelPass.setPixelScale(sc, window.innerWidth, window.innerHeight);
@@ -365,9 +486,11 @@ const api = {
     seabed.update(simTime);
     sea.update(simTime, camState.targetX, camState.targetZ);
     islands.update(simTime);
-    playerShip.updateBuoyancy(simTime);
-    playerShip.wake?.rebuildGeometry(simTime);
-    if (secondShip.group.visible) secondShip.updateBuoyancy(simTime);
+    playerShip.updateBuoyancy(simTime, currentWeather.ampScale, currentWeather.speedScale);
+    playerShip.wake?.rebuildGeometry(simTime, currentWeather.ampScale, currentWeather.speedScale);
+    for (const tgt of targetShips) {
+      if (tgt.group.visible) tgt.updateBuoyancy(simTime, currentWeather.ampScale, currentWeather.speedScale);
+    }
     updateCameraImmediate();
     updateLiveHud();
     renderFrame();
@@ -375,23 +498,29 @@ const api = {
   async waitReady() {
     await Promise.all([
       playerShip.voxReadyPromise,
-      secondShip.voxReadyPromise,
+      targetBrig.voxReadyPromise,
+      targetSloop.voxReadyPromise,
       seabed.voxReadyPromise,
+      combat.voxReadyPromise,
     ]);
     return {
       playerVox: playerShip.voxLoaded,
-      secondVox: secondShip.voxLoaded,
+      brigVox: targetBrig.voxLoaded,
+      sloopVox: targetSloop.voxLoaded,
+      particlesVox: combat.voxParticlesLoaded,
     };
   },
   runConsistencyTest(t = 12.345) {
-    return runGpuJsWaveConsistencyTest(renderer, t);
+    return runGpuJsWaveConsistencyTest(renderer, t, currentWeather.ampScale, currentWeather.speedScale);
   },
 };
 
 window.__R1__ = api;
 window.__R2__ = api;
+window.__R3__ = api;
 
 handleResize();
+setWeather("sunny");
 applyPreset("play");
 renderFrame();
 requestAnimationFrame(animate);

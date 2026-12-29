@@ -12,8 +12,8 @@ function mulberry32(seed) {
 }
 
 export function createSeabed(scene) {
-  const size = 280;
-  const segs = 160;
+  const size = 380; // covers full 320x320 arena + horizon margin
+  const segs = 180;
   const geom = new THREE.PlaneGeometry(size, size, segs, segs);
   geom.rotateX(-Math.PI / 2);
 
@@ -28,6 +28,7 @@ export function createSeabed(scene) {
   const uniforms = {
     uTime: { value: 0 },
     uLightDir: { value: new THREE.Vector3(-0.55, 0.78, -0.30).normalize() },
+    uAmbientDark: { value: 0.0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -45,6 +46,7 @@ export function createSeabed(scene) {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uLightDir;
+      uniform float uAmbientDark;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
 
@@ -55,10 +57,11 @@ export function createSeabed(scene) {
         return fract(sin(p) * 43758.5453);
       }
 
+      // Softer, gentler Voronoi caustics (luminous but never glaring, matching Ref 03)
       float voronoiCaustic(vec2 uv, float t) {
         uv += vec2(
-          sin(uv.y * 1.45 + t * 0.65) * 0.30 + cos(uv.x * 0.95 - t * 0.45) * 0.20,
-          cos(uv.x * 1.35 - t * 0.55) * 0.30 + sin(uv.y * 0.90 + t * 0.50) * 0.20
+          sin(uv.y * 1.45 + t * 0.65) * 0.32 + cos(uv.x * 0.95 - t * 0.45) * 0.22,
+          cos(uv.x * 1.35 - t * 0.55) * 0.32 + sin(uv.y * 0.90 + t * 0.50) * 0.22
         );
         vec2 n = floor(uv);
         vec2 f = fract(uv);
@@ -80,38 +83,43 @@ export function createSeabed(scene) {
           }
         }
         float edge = sqrt(md2) - sqrt(md1);
-        float core = smoothstep(0.30, 0.02, edge);
-        float halo = smoothstep(0.46, 0.08, edge) * 0.45;
-        return clamp(core * 0.78 + halo, 0.0, 1.0);
+        float core = smoothstep(0.34, 0.04, edge);
+        float halo = smoothstep(0.52, 0.10, edge) * 0.42;
+        return clamp(core * 0.70 + halo, 0.0, 1.0);
       }
 
       void main() {
         float depth = max(0.0, -vWorldPos.y);
-        vec3 colSandBeige = vec3(0.812, 0.890, 0.690);
-        vec3 colShallowTeal = vec3(0.498, 0.910, 0.847);
-        vec3 colMidCyan = vec3(0.247, 0.839, 0.816);
-        vec3 colDeepBed = vec3(0.075, 0.285, 0.580);
+        // Slightly lower saturation on shallow shoals: clear, luminous, non-glaring (Ref 03)
+        vec3 colSandBeige   = vec3(0.71, 0.81, 0.68); // softened warm sand-green
+        vec3 colShallowTeal = vec3(0.41, 0.79, 0.77); // gentle turquoise
+        vec3 colMidCyan     = vec3(0.22, 0.68, 0.72); // calm mid teal
+        vec3 colDeepBed     = vec3(0.07, 0.26, 0.54); // deep cobalt floor
 
         float ripple = 0.5 + 0.5 * sin(vWorldPos.x * 0.36 + vWorldPos.z * 0.24 + sin(vWorldPos.z * 0.11) * 1.8);
-        vec3 sandCol = mix(colShallowTeal, colSandBeige, 0.45 + ripple * 0.45);
+        vec3 sandCol = mix(colShallowTeal, colSandBeige, 0.38 + ripple * 0.40);
 
-        float shallowT = smoothstep(1.3, 3.6, depth);
-        float deepT = smoothstep(3.2, 8.2, depth);
+        float shallowT = smoothstep(1.3, 3.8, depth);
+        float deepT = smoothstep(3.4, 8.2, depth);
         vec3 baseCol = mix(sandCol, colMidCyan, shallowT);
         baseCol = mix(baseCol, colDeepBed, deepT);
 
         float ndl = clamp(dot(normalize(vNormal), uLightDir), 0.0, 1.0);
-        baseCol *= (0.82 + 0.26 * ndl);
+        baseCol *= (0.82 + 0.24 * ndl);
 
+        // Caustics: brightness reduced ~35% (0.50 -> 0.32), softer edges, shallow-strong & deep-fade to 0.15
         vec2 cUv1 = vWorldPos.xz * 0.26 + vec2(uTime * 0.07, uTime * 0.045);
         vec2 cUv2 = vWorldPos.xz * 0.36 - vec2(uTime * 0.055, -uTime * 0.065);
         float c1 = voronoiCaustic(cUv1, uTime * 0.78);
         float c2 = voronoiCaustic(cUv2 + 4.1, uTime * 0.96);
-        float caustic = clamp(c1 * 0.72 + c2 * 0.45, 0.0, 1.0);
+        float caustic = clamp(c1 * 0.68 + c2 * 0.42, 0.0, 1.0);
 
         float causticFade = mix(0.15, 1.0, exp(-max(0.0, depth - 1.5) * 0.48));
-        vec3 causticCol = vec3(0.76, 0.99, 0.96);
-        baseCol = min(baseCol + causticCol * caustic * causticFade * 0.50, vec3(0.88, 0.96, 0.93));
+        vec3 causticCol = vec3(0.72, 0.95, 0.93);
+        baseCol = min(baseCol + causticCol * caustic * causticFade * 0.32, vec3(0.80, 0.90, 0.87));
+
+        // Weather darkening (rain/storm)
+        baseCol *= (1.0 - uAmbientDark * 0.65);
 
         gl_FragColor = vec4(baseCol, 1.0);
       }
@@ -122,7 +130,6 @@ export function createSeabed(scene) {
   seabedMesh.receiveShadow = true;
   scene.add(seabedMesh);
 
-  // Load real .vox seabed corals, rocks & 3-frame animated manta rays asynchronously
   const propGroup = new THREE.Group();
   scene.add(propGroup);
 
@@ -155,9 +162,9 @@ export function createSeabed(scene) {
         [-21, -13], [-17, -15], [-13, -13],
         [19, 14], [23, 13],
       ];
-      for (let i = 0; i < 48; i++) {
-        const cx = (rng() - 0.5) * 210;
-        const cz = (rng() - 0.5) * 210;
+      for (let i = 0; i < 82; i++) {
+        const cx = (rng() - 0.5) * 300;
+        const cz = (rng() - 0.5) * 300;
         if (Math.hypot(cx + 60, cz) < 16) continue;
         if (getSeabedY(cx, cz) > -4.6) placements.push([cx, cz]);
       }
@@ -209,6 +216,7 @@ export function createSeabed(scene) {
 
   return {
     mesh: seabedMesh,
+    uniforms,
     voxReadyPromise,
     update(t) {
       uniforms.uTime.value = t;
