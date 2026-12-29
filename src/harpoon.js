@@ -42,6 +42,39 @@ export function createHarpoonSystem(scene, callbacks = {}) {
   chainInst.visible = false;
   scene.add(chainInst);
 
+  // R5g: readable steel cable ribbon. The voxel chain_link art is only ~1 voxel
+  // (0.16 u) thick and every other link is rolled edge-on, so at 1/3 resolution it
+  // collapses to a broken ~1 px dark dashed line. The ribbon keeps a minimum
+  // on-screen width, a dark outline and a bright highlight, and ignores lighting so
+  // it stays visible on storm nights.
+  const RIBBON_COLS = 10; // flat bands: outline | steel | highlight | steel | outline (2 verts per band, no interpolation)
+  const ribbonGeom = new THREE.BufferGeometry();
+  const ribbonPos = new Float32Array((N + 1) * RIBBON_COLS * 3);
+  const ribbonCol = new Float32Array((N + 1) * RIBBON_COLS * 3);
+  ribbonGeom.setAttribute("position", new THREE.BufferAttribute(ribbonPos, 3).setUsage(THREE.DynamicDrawUsage));
+  ribbonGeom.setAttribute("color", new THREE.BufferAttribute(ribbonCol, 3).setUsage(THREE.DynamicDrawUsage));
+  {
+    const idx = [];
+    for (let i = 0; i < N; i++) {
+      for (let c = 0; c < RIBBON_COLS - 1; c += 2) {
+        const a0 = i * RIBBON_COLS + c, b0 = a0 + 1;
+        const a1 = a0 + RIBBON_COLS, b1 = a1 + 1;
+        idx.push(a0, a1, b0, b0, a1, b1);
+      }
+    }
+    ribbonGeom.setIndex(idx);
+  }
+  const ribbonMat = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+    toneMapped: false,
+  });
+  const ribbon = new THREE.Mesh(ribbonGeom, ribbonMat);
+  ribbon.frustumCulled = false;
+  ribbon.renderOrder = 20;
+  ribbon.visible = false;
+  scene.add(ribbon);
+  const ribbonStats = { coreWorld: 0, outlineWorld: 0, worldPerPx: 0 };
+
   const headMesh = buildVoxelHarpoonHead();
   headMesh.visible = false;
   headMesh.renderOrder = 5;
@@ -109,9 +142,85 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     targetRef: null,
     localOffX: 0,
     localOffZ: 0,
+    localOffY: 1.25,
+
+    // Miss / retract presentation
+    retractT: 0,
+    retractMiss: false,
+    retractSplashed: false,
+    retractFrom: null,
+    pendingCd: 0,
+    hookAge: 0,
   };
 
   const effects = createHarpoonEffects(scene);
+
+  // Small voxel chips: sparks + wood splinters on hook, water drops on a miss.
+  const chips = (() => {
+    const MAX = 96;
+    const geom = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    const mesh = new THREE.InstancedMesh(geom, mat, MAX);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 21;
+    mesh.count = 0;
+    mesh.material.depthTest = false;
+    scene.add(mesh);
+    const list = [];
+    const d = new THREE.Object3D();
+    const col = new THREE.Color();
+    const stats = { spark: 0, wood: 0, splash: 0 };
+    function add(kind, x, y, z, vx, vy, vz, life, size, hex) {
+      if (list.length >= MAX) list.shift();
+      list.push({ kind, x, y, z, vx, vy, vz, life, maxLife: life, size, hex });
+      stats[kind]++;
+    }
+    function burst(x, y, z) {
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 4 + Math.random() * 7;
+        add("spark", x, y, z, Math.cos(a) * sp, 3 + Math.random() * 6, Math.sin(a) * sp,
+          0.25 + Math.random() * 0.2, 0.22 + Math.random() * 0.12, i % 3 ? 0xffd36a : 0xfff4c2);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 2.5 + Math.random() * 5;
+        add("wood", x, y, z, Math.cos(a) * sp, 3 + Math.random() * 5, Math.sin(a) * sp,
+          0.55 + Math.random() * 0.35, 0.28 + Math.random() * 0.18, i % 2 ? 0x9a6232 : 0xc48a4a);
+      }
+    }
+    function splash(x, y, z) {
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * 4;
+        add("splash", x, y + 0.2, z, Math.cos(a) * sp, 4 + Math.random() * 5, Math.sin(a) * sp,
+          0.5 + Math.random() * 0.3, 0.3 + Math.random() * 0.2, i % 2 ? 0xe8fbff : 0xbfeeff);
+      }
+    }
+    function update(dt) {
+      let k = 0;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const p = list[i];
+        p.life -= dt;
+        if (p.life <= 0) { list.splice(i, 1); continue; }
+        p.vy -= (p.kind === "spark" ? 14 : 22) * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      }
+      for (const p of list) {
+        const f = Math.max(0.25, p.life / p.maxLife);
+        d.position.set(p.x, p.y, p.z);
+        d.rotation.set(p.life * 5, p.life * 3, 0);
+        d.scale.setScalar(p.size * (0.6 + 0.4 * f) * (p.kind === "wood" ? 1.3 : 1));
+        d.updateMatrix();
+        mesh.setMatrixAt(k, d.matrix);
+        col.setHex(p.hex, THREE.NoColorSpace);
+        mesh.setColorAt(k, col);
+        k++;
+      }
+      mesh.count = k;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    function clear() { list.length = 0; mesh.count = 0; }
+    return { burst, splash, update, clear, stats, mesh };
+  })();
   let dragFxTimer = 0;
   let currentWeather = null;
   let currentTime = 0;
@@ -134,7 +243,7 @@ export function createHarpoonSystem(scene, callbacks = {}) {
   }
 
   function getHookWorld() {
-    if (state.status === "flying") {
+    if (state.status === "flying" || state.status === "retracting") {
       return { x: state.hx, y: state.hy, z: state.hz };
     }
     if (state.status === "hooked" && state.targetRef) {
@@ -144,7 +253,7 @@ export function createHarpoonSystem(scene, callbacks = {}) {
         const sn = Math.sin(tgt.heading);
         const wx = tgt.x + state.localOffX * cs - state.localOffZ * sn;
         const wz = tgt.z + state.localOffX * sn + state.localOffZ * cs;
-        return { x: wx, y: tgt.group.position.y + 1.25, z: wz };
+        return { x: wx, y: tgt.group.position.y + (state.localOffY ?? 1.25), z: wz };
       } else {
         return {
           x: state.targetRef.x + state.localOffX,
@@ -197,26 +306,48 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     return true;
   }
 
-  function release(isMiss = false) {
+  function hideCable() {
+    chainInst.visible = false;
+    ribbon.visible = false;
+    headMesh.visible = false;
+  }
+
+  // Start pulling the cable back to the launcher; cooldown begins once it is back.
+  function beginRetract(isMiss) {
     if (state.status === "hooked" && state.targetType === "ship" && state.targetRef) {
       state.targetRef.isDragged = false;
     }
-    if (state.status === "ready" || state.status === "cooldown") return false;
-    state.status = "cooldown";
-    state.cooldown = isMiss ? HARPOON_CFG.cdMiss : HARPOON_CFG.cdHit;
-    audio.play("release");
-    dragFxTimer = 0;
+    const end = getHookWorld();
+    state.retractFrom = {
+      x: state.status === "flying" || isMiss ? state.hx : end.x,
+      y: state.status === "flying" || isMiss ? state.hy : end.y,
+      z: state.status === "flying" || isMiss ? state.hz : end.z,
+      nodes: nodes.map((n) => ({ x: n.x, y: n.y, z: n.z })),
+    };
+    state.status = "retracting";
+    state.retractT = 0;
+    state.retractMiss = Boolean(isMiss);
+    state.retractSplashed = false;
+    state.pendingCd = isMiss ? HARPOON_CFG.cdMiss : HARPOON_CFG.cdHit;
     state.tension = 0;
     state.reeling = false;
     state.targetRef = null;
     state.targetType = null;
-    chainInst.visible = false;
-    headMesh.visible = false;
+    dragFxTimer = 0;
+    headMesh.visible = true;
+    ribbon.visible = true;
+    if (!isMiss) audio.play("release");
+  }
+
+  function release(isMiss = false) {
+    if (state.status === "ready" || state.status === "cooldown" || state.status === "retracting") return false;
+    beginRetract(isMiss);
     return true;
   }
 
   function update(dt, t, playerShip, enemies, obstacles, weather, reelingInput) {
     effects.update(dt);
+    chips.update(dt);
     currentWeather = weather;
     currentTime = t;
     if (state.status === "cooldown") {
@@ -246,16 +377,34 @@ export function createHarpoonSystem(scene, callbacks = {}) {
           state.targetType = "ship";
           state.targetRef = e;
           e.isDragged = true;
-          // Store hit offset in enemy local frame
-          const rx = state.hx - e.x;
-          const rz = state.hz - e.z;
+          state.hookAge = 0;
+          // Store hit offset in enemy local frame; pull the point inward so the
+          // harpoon head is embedded in the hull rather than floating beside it.
+          let rx = state.hx - e.x;
+          let rz = state.hz - e.z;
+          const rd = Math.hypot(rx, rz);
+          if (rd > 1e-4) {
+            const embed = Math.min(rd, Math.max(0.35, e.radius * 0.45));
+            rx -= rx / rd * embed;
+            rz -= rz / rd * embed;
+          }
+          // A visible tug: the enemy jerks toward the player at the moment of hooking.
+          if (rd > 1e-4) {
+            const jx = (anchor.x - e.x), jz = (anchor.z - e.z);
+            const jd = Math.hypot(jx, jz) || 1;
+            e.vx += jx / jd * 5.5;
+            e.vz += jz / jd * 5.5;
+          }
           const cs = Math.cos(-e.heading);
           const sn = Math.sin(-e.heading);
           state.localOffX = rx * cs - rz * sn;
           state.localOffZ = rx * sn + rz * cs;
+          state.localOffY = Math.max(0.6, state.hy - e.group.position.y);
+          state.hx = e.x + rx; state.hz = e.z + rz;
           const distNow = Math.hypot(e.x - anchor.x, e.z - anchor.z);
           state.ropeLen = Math.max(HARPOON_CFG.minLen, Math.min(HARPOON_CFG.maxLen, distNow + 2.5));
           effects.spawn("hit", state.hx, state.hy + 0.3, state.hz);
+          chips.burst(state.hx, state.hy + 0.4, state.hz);
           audio.play("hook");
           callbacks.onFeedback?.(0.18);
           if (callbacks.onHook) callbacks.onHook(e.name, state.hx, state.hy + 1.5, state.hz);
@@ -283,8 +432,43 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       }
 
       if (state.status === "flying" && state.traveled >= HARPOON_CFG.range) {
-        release(true);
-        return;
+        beginRetract(true);
+      }
+    }
+
+    // 1b) Miss / release: head drops into the sea (miss), splashes, cable reels back.
+    if (state.status === "retracting") {
+      state.retractT += dt;
+      const from = state.retractFrom;
+      const dropT = state.retractMiss ? 0.28 : 0;
+      if (state.retractMiss && state.retractT < dropT) {
+        const f = state.retractT / dropT;
+        const w = sampleWaveAtWorld(from.x, from.z, t, 1, weather.ampScale, weather.speedScale);
+        state.hx = from.x; state.hz = from.z;
+        state.hy = from.y + (w.y + 0.1 - from.y) * f * f;
+      } else {
+        if (state.retractMiss && !state.retractSplashed) {
+          state.retractSplashed = true;
+          const w = sampleWaveAtWorld(from.x, from.z, t, 1, weather.ampScale, weather.speedScale);
+          state.hy = w.y + 0.1;
+          chips.splash(from.x, w.y, from.z);
+          audio.play("splash");
+        }
+        const pullT = 0.42;
+        const f = Math.min(1, (state.retractT - dropT) / pullT);
+        const ease = f * f * (3 - 2 * f);
+        const w = sampleWaveAtWorld(from.x, from.z, t, 1, weather.ampScale, weather.speedScale);
+        const sx = state.retractMiss ? from.x : from.x;
+        const sy = state.retractMiss ? w.y + 0.25 : from.y;
+        state.hx = sx + (anchor.x - sx) * ease;
+        state.hz = from.z + (anchor.z - from.z) * ease;
+        state.hy = sy + (anchor.y - sy) * ease;
+        if (f >= 1) {
+          state.status = "cooldown";
+          state.cooldown = state.pendingCd;
+          hideCable();
+          return;
+        }
       }
     }
 
@@ -344,6 +528,8 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       state.heading = Math.atan2(-dirX, -dirZ);
     }
 
+    if (state.status === "hooked") state.hookAge += dt;
+
     // 3) 16-segment Verlet chain integration (natural slack sag + lateral sway)
     const hookPos = getHookWorld();
     const totalDist = Math.hypot(hookPos.x - anchor.x, hookPos.z - anchor.z);
@@ -387,6 +573,36 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       const n = nodes[i];
       const w = sampleWaveAtWorld(n.x, n.z, t, 1, weather.ampScale, weather.speedScale);
       if (n.y < w.y + 0.25) n.y = w.y + 0.25;
+    }
+
+    if (state.status === "retracting") {
+      // Blend the previous cable shape toward the straight line anchor->head while
+      // the head is pulled back, so the cable visibly shortens as it is reeled in.
+      const from = state.retractFrom;
+      const dropT = state.retractMiss ? 0.28 : 0;
+      const f = Math.max(0, Math.min(1, (state.retractT - dropT) / 0.42));
+      const ease = f * f * (3 - 2 * f);
+      for (let i = 0; i <= N; i++) {
+        const q = i / N;
+        const o = from.nodes[i];
+        const lx = anchor.x + (state.hx - anchor.x) * q;
+        const ly = anchor.y + (state.hy - anchor.y) * q;
+        const lz = anchor.z + (state.hz - anchor.z) * q;
+        const n = nodes[i];
+        n.x = n.px = o.x + (lx - o.x) * ease;
+        n.y = n.py = o.y + (ly - o.y) * ease;
+        n.z = n.pz = o.z + (lz - o.z) * ease;
+      }
+      nodes[0].x = anchor.x; nodes[0].y = anchor.y; nodes[0].z = anchor.z;
+      nodes[N].x = state.hx; nodes[N].y = state.hy; nodes[N].z = state.hz;
+    } else if (state.status === "hooked" && state.hookAge < 0.45) {
+      // Right after hooking the cable is loose: exaggerate the sag briefly, then it tightens.
+      const k = 1 - state.hookAge / 0.45;
+      for (let i = 1; i < N; i++) {
+        const n = nodes[i];
+        const q = i / N;
+        n.y -= Math.sin(q * Math.PI) * 0.9 * k;
+      }
     }
 
     if (artChainLoaded) {
@@ -467,6 +683,9 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       }
     }
 
+    chainInst.visible = false;
+    updateRibbon(anchor);
+
     if (state.status === "hooked" && (state.tension > 0.05 || state.reeling)) {
       if (state.reeling) audio.play("reel");
       dragFxTimer -= dt;
@@ -486,16 +705,98 @@ export function createHarpoonSystem(scene, callbacks = {}) {
     }
   }
 
+  let viewCamera = null;
+  let viewCanvas = null;
+  const ribSide = new THREE.Vector3();
+  const ribTan = new THREE.Vector3();
+  const ribCol = new THREE.Color();
+  const OUTLINE = 0x141a20;
+  function viewDirTo(p, out) {
+    if (!viewCamera) return out.set(0, -1, 0);
+    if (viewCamera.isPerspectiveCamera) return out.copy(viewCamera.position).sub(p).normalize();
+    return out.set(0, 0, 1).applyQuaternion(viewCamera.quaternion);
+  }
+  const ribP = new THREE.Vector3();
+  const ribV = new THREE.Vector3();
+  function updateRibbon() {
+    const active = state.status === "flying" || state.status === "hooked" || state.status === "retracting";
+    ribbon.visible = active;
+    if (!active) return;
+    // World units per final (CSS) screen pixel at the cable.
+    let worldPerPx = 0.075;
+    if (viewCamera) {
+      const h = (viewCanvas && viewCanvas.clientHeight) || window.innerHeight || 720;
+      ribP.set(nodes[N >> 1].x, nodes[N >> 1].y, nodes[N >> 1].z);
+      if (viewCamera.isPerspectiveCamera) {
+        const dist = viewCamera.position.distanceTo(ribP);
+        worldPerPx = 2 * dist * Math.tan(THREE.MathUtils.degToRad(viewCamera.fov) * 0.5) / h;
+      } else {
+        worldPerPx = (viewCamera.top - viewCamera.bottom) / viewCamera.zoom / h;
+      }
+    }
+    // Core ~3.4 final px, dark outline ~1.5 final px on each side (total ~6.4 px).
+    // Low-res pixel = 3 final px; outline must be >= ~1 low-res px to survive sampling.
+    const coreHalf = Math.max(0.16, worldPerPx * 2.0);
+    const outHalf = coreHalf + Math.max(0.12, worldPerPx * 2.7);
+    ribbonStats.coreWorld = coreHalf * 2;
+    ribbonStats.outlineWorld = outHalf * 2;
+    ribbonStats.worldPerPx = worldPerPx;
+
+    const taut = state.status === "hooked" ? state.tension : 0;
+    const steel = [0x8d9ba7, 0xa9b7c2, 0xd2dde5];
+    const bright = [0xbccad4, 0xd6e1e8, 0xffffff];
+    const mix = Math.min(1, taut * 1.2);
+    const cols = [];
+    for (let c = 0; c < 3; c++) {
+      ribCol.setHex(steel[c], THREE.NoColorSpace);
+      const b = new THREE.Color().setHex(bright[c], THREE.NoColorSpace);
+      ribCol.lerp(b, mix);
+      cols.push(ribCol.clone());
+    }
+    const outline = new THREE.Color().setHex(OUTLINE, THREE.NoColorSpace);
+    const hi = coreHalf * 0.34;
+    const offsets = [-outHalf, -coreHalf, -coreHalf, -hi, -hi, hi, hi, coreHalf, coreHalf, outHalf];
+    const colIdx = [null, null, 0, 0, 2, 2, 1, 1, null, null];
+    for (let i = 0; i <= N; i++) {
+      const n = nodes[i];
+      const a = nodes[Math.max(0, i - 1)], b = nodes[Math.min(N, i + 1)];
+      ribTan.set(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (ribTan.lengthSq() < 1e-10) ribTan.set(0, 0, -1);
+      ribTan.normalize();
+      ribP.set(n.x, n.y, n.z);
+      viewDirTo(ribP, ribV);
+      ribSide.crossVectors(ribTan, ribV);
+      if (ribSide.lengthSq() < 1e-8) ribSide.set(-ribTan.z, 0, ribTan.x);
+      ribSide.normalize();
+      // Lift slightly toward the camera so the cable reads on top of decks and waves.
+      for (let c = 0; c < RIBBON_COLS; c++) {
+        const o = (i * RIBBON_COLS + c) * 3;
+        ribbonPos[o] = n.x + ribSide.x * offsets[c] + ribV.x * 0.15;
+        ribbonPos[o + 1] = n.y + ribSide.y * offsets[c] + ribV.y * 0.15;
+        ribbonPos[o + 2] = n.z + ribSide.z * offsets[c] + ribV.z * 0.15;
+        const cc = colIdx[c] === null ? outline : cols[colIdx[c]];
+        ribbonCol[o] = cc.r; ribbonCol[o + 1] = cc.g; ribbonCol[o + 2] = cc.b;
+      }
+    }
+    ribbonGeom.attributes.position.needsUpdate = true;
+    ribbonGeom.attributes.color.needsUpdate = true;
+    ribbonGeom.computeBoundingSphere();
+  }
+
   return {
     state,
     nodes,
     effects,
     voxReadyPromise,
     chainInst,
+    ribbon,
+    ribbonStats,
     headMesh,
     get artLoaded() { return { chain: artChainLoaded, head: artHeadLoaded }; },
     fire,
     release,
+    setView(camera, canvas) { viewCamera = camera; viewCanvas = canvas || null; },
+    chips,
     update,
     reset() {
       if (state.status === "hooked" && state.targetType === "ship" && state.targetRef) {
@@ -508,8 +809,10 @@ export function createHarpoonSystem(scene, callbacks = {}) {
       state.targetRef = null;
       state.targetType = null;
       chainInst.visible = false;
+      ribbon.visible = false;
       headMesh.visible = false;
       effects.clear();
+      chips.clear();
       dragFxTimer = 0;
     },
   };

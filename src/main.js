@@ -315,6 +315,7 @@ const harpoon = createHarpoonSystem(scene, {
   onFeedback: addShake,
   onHook: (name, x, y, z) => spawnFloatingText(`钩住 ${name}！`, x, y + 2.2, z, "#ffe296", false),
 });
+harpoon.setView(camera, canvas);
 
 const battle = createBattleManager(scene, combat, {
   onFeedback: addShake,
@@ -821,6 +822,7 @@ function updateLiveHud() {
     if (hs.status === "ready") harpEl.textContent = "就绪";
     else if (hs.status === "flying") harpEl.textContent = "飞行中";
     else if (hs.status === "hooked") harpEl.textContent = hs.tension > 0.3 ? "张紧(R收/F放)" : "松弛(R收/F放)";
+    else if (hs.status === "retracting") harpEl.textContent = "收回中";
     else harpEl.textContent = `冷却 ${hs.cooldown.toFixed(1)}s`;
   }
   if (statsEl) {
