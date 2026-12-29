@@ -4,7 +4,7 @@ import { buildWaveGLSL, GLSL_SEABED_DEPTH, WIND_DIR, evalGerstnerDisplaced, samp
 
 export function createSea(scene) {
   const size = 190;
-  const segs = 200;
+  const segs = 112;
   const gridStep = size / segs;
 
   const geom = new THREE.PlaneGeometry(size, size, segs, segs);
@@ -27,7 +27,7 @@ export function createSea(scene) {
     uniforms,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     vertexShader: `
       uniform float uTime;
       uniform float uAmpScale;
@@ -261,6 +261,9 @@ export function createSea(scene) {
   });
 
   const mesh = new THREE.Mesh(geom, mat);
+  mesh.frustumCulled = false;
+  const fitRay = new THREE.Vector3();
+  const fitPoint = new THREE.Vector3();
   mesh.renderOrder = 2;
   scene.add(mesh);
 
@@ -272,6 +275,33 @@ export function createSea(scene) {
       uniforms.uTime.value = t;
       mesh.position.x = Math.round(centerX / gridStep) * gridStep;
       mesh.position.z = Math.round(centerZ / gridStep) * gridStep;
+    },
+    fitToCamera(camera) {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      let valid = true;
+      for (let i = 0; i < 4; i++) {
+        fitPoint.set(i === 0 || i === 3 ? -1 : 1, i < 2 ? -1 : 1, 0.5).unproject(camera);
+        fitRay.copy(fitPoint).sub(camera.position).normalize();
+        // Include both troughs and crests, which shift the visible surface.
+        for (const y of [-10, 12]) {
+          const d = (y - camera.position.y) / fitRay.y;
+          if (!(d > 0)) { valid = false; continue; }
+          const x = camera.position.x + fitRay.x * d;
+          const z = camera.position.z + fitRay.z * d;
+          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+          minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+        }
+      }
+      if (!valid) {
+        mesh.scale.set(1, 1, 1);
+      } else {
+        const w = Math.ceil((maxX - minX + 16) / 8) * 8;
+        const h = Math.ceil((maxZ - minZ + 16) / 8) * 8;
+        mesh.position.x = Math.round((minX + maxX) * 0.5 / 2) * 2;
+        mesh.position.z = Math.round((minZ + maxZ) * 0.5 / 2) * 2;
+        mesh.scale.set(w / size, 1, h / size);
+      }
+      mesh.updateMatrixWorld();
     },
   };
 }

@@ -9,7 +9,7 @@ export function createWeatherOverlay(scene, canvasEl) {
   scene.add(lightningAmbient);
 
   // Rain particle pool (normalized screen coordinates)
-  const MAX_RAIN = 260;
+  const MAX_RAIN = 200;
   const drops = [];
   for (let i = 0; i < MAX_RAIN; i++) {
     drops.push({
@@ -20,6 +20,9 @@ export function createWeatherOverlay(scene, canvasEl) {
       alpha: 0.28 + Math.random() * 0.32,
     });
   }
+
+  for (const d of drops) d.bucket = Math.min(3, Math.floor((d.alpha - 0.28) / 0.32 * 4));
+  const rainPaths = [[], [], [], []];
 
   let lightningTimer = 4.5;
   let flashAlpha = 0.0;
@@ -69,19 +72,25 @@ export function createWeatherOverlay(scene, canvasEl) {
     const count = Math.min(MAX_RAIN, weather.rainCount || 0);
     if (count > 0) {
       ctx.lineWidth = weather.id === "storm" ? 1.5 : 1.1;
+      for (const path of rainPaths) path.length = 0;
       for (let i = 0; i < count; i++) {
         const d = drops[i];
         d.x -= dt * d.spd * 0.24;
         d.y += dt * d.spd * 1.15;
         if (d.y > 1.05) { d.y -= 1.1; d.x = Math.random(); }
         if (d.x < -0.05) d.x += 1.1;
-
-        const px = d.x * w;
-        const py = d.y * h;
-        ctx.strokeStyle = `rgba(175, 220, 245, ${(d.alpha * (weather.id === "storm" ? 1.2 : 0.9)).toFixed(2)})`;
+        rainPaths[d.bucket].push(d);
+      }
+      // Batch streaks with similar opacity into four canvas strokes.
+      for (let bucket = 0; bucket < rainPaths.length; bucket++) {
+        const alpha = 0.28 + (bucket + 0.5) * 0.32 / rainPaths.length;
+        ctx.strokeStyle = "rgba(175, 220, 245, " + (alpha * (weather.id === "storm" ? 1.2 : 0.9)).toFixed(2) + ")";
         ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - d.len * 0.26, py + d.len);
+        for (const d of rainPaths[bucket]) {
+          const px = d.x * w, py = d.y * h;
+          ctx.moveTo(px, py);
+          ctx.lineTo(px - d.len * 0.26, py + d.len);
+        }
         ctx.stroke();
       }
     }

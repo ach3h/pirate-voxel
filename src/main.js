@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { createEnemyIndicators } from "./enemyIndicators.js";
 import { createSeabed } from "./seabed.js";
 import { createSea, runGpuJsWaveConsistencyTest } from "./sea.js";
-import { createVoxelShip } from "./ship.js";
+import { createVoxelShip, cameraWaveVisual } from "./ship.js";
 import { createIslands } from "./islands.js";
 import { createCombatSystem } from "./combat.js";
 import { createHarpoonSystem } from "./harpoon.js";
@@ -64,13 +64,17 @@ const hemiLight = new THREE.HemisphereLight(0xc2f2fa, 0x2c6e85, 0.88);
 scene.add(hemiLight);
 
 // --- Camera ---
-const camera = new THREE.PerspectiveCamera(35, 4 / 3, 1, 420);
+// Narrow perspective limits mast parallax while preserving the previous framing.
+const CAMERA_FOV = 20;
+const CAMERA_DISTANCE_SCALE = Math.tan(THREE.MathUtils.degToRad(35 / 2)) /
+  Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
+const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 4 / 3, 1, 1400);
 const camState = {
   targetX: 0,
   targetZ: 0,
   pitchDeg: 65,
-  distance: 58,
-  fov: 35,
+  distance: 58 * CAMERA_DISTANCE_SCALE,
+  fov: CAMERA_FOV,
   followPlayer: true,
   lookAheadFactor: 0.70,
   autoZoom: true,
@@ -232,6 +236,12 @@ function updateCameraImmediate() {
   const ox = Math.sin(shakeClock * 71.0) * amount;
   const oy = Math.cos(shakeClock * 89.0) * amount * 0.65 + (cameraWaveEnabled ? waveCameraOffset : 0);
   camera.position.set(camState.targetX + ox, dy + oy, camState.targetZ + dz);
+  cameraWaveVisual.distance = camState.distance;
+  cameraWaveVisual.targetX = camState.targetX;
+  cameraWaveVisual.targetZ = camState.targetZ;
+  // Keep the depth range useful after moving the camera farther away.
+  camera.near = Math.max(1, camState.distance * 0.15);
+  camera.far = camState.distance + 650;
   camera.lookAt(camState.targetX + ox, oy, camState.targetZ);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
@@ -485,7 +495,7 @@ function applyPreset(name) {
   if (name === "play") {
     camState.followPlayer = true;
     camState.pitchDeg = 65;
-    camState.distance = 58;
+    camState.distance = 58 * CAMERA_DISTANCE_SCALE;
     camState.autoZoom = true;
     resetMatch(0);
   } else if (name === "shallow") {
@@ -496,7 +506,7 @@ function applyPreset(name) {
     camState.targetX = -60.0;
     camState.targetZ = 1.0;
     camState.pitchDeg = 65;
-    camState.distance = 56;
+    camState.distance = 56 * CAMERA_DISTANCE_SCALE;
     playerShip.group.visible = true;
     playerShip.sinking = false;
     playerShip.dead = false;
@@ -522,7 +532,7 @@ function applyPreset(name) {
     camState.targetX = bestX + 12.0;
     camState.targetZ = 0.0;
     camState.pitchDeg = 65;
-    camState.distance = 80;
+    camState.distance = 80 * CAMERA_DISTANCE_SCALE;
 
     playerShip.group.visible = true;
     playerShip.sinking = false;
@@ -888,7 +898,8 @@ function stepSimulation(dt, manualInput = null) {
   const bi = playerShip.boundaryIntensity;
   sea.uniforms.uBoundaryDark.value = bi;
   const weatherFog = baseFogColor.clone().lerp(nightFogColor, currentWeather.ambientDark);
-  scene.fog.density = 0.0012 + currentWeather.ambientDark * 0.0022 + bi * 0.011;
+  // Preserve the fog previously seen with the 35-degree camera at the same framing.
+  scene.fog.density = (0.0012 + currentWeather.ambientDark * 0.0022 + bi * 0.011) / CAMERA_DISTANCE_SCALE;
   scene.fog.color.copy(weatherFog).lerp(warnFogColor, bi * 0.85);
   renderer.setClearColor(scene.fog.color, 1);
 
@@ -907,6 +918,11 @@ function stepSimulation(dt, manualInput = null) {
     harpoon: harpoon.state.status,
   });
 }
+
+pixelPass.beforeRender.push(
+  (cam) => sea.fitToCamera(cam),
+  (cam) => seabed.cull(cam)
+);
 
 function renderFrame() {
   pixelPass.render(scene, camera);

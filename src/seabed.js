@@ -159,7 +159,47 @@ export function createSeabed(scene) {
   seabedMesh.receiveShadow = true;
   scene.add(seabedMesh);
 
+  // Keep the original terrain, but draw only chunks intersecting the view.
+  const chunks = 10;
+  const chunkSize = segs / chunks;
+  seabedMesh.count = 0;
+  geom.setDrawRange(0, 0);
+  const terrainSource = geom.attributes;
+  for (let cz = 0; cz < chunks; cz++) {
+    for (let cx = 0; cx < chunks; cx++) {
+      const positions = new Float32Array((chunkSize + 1) * (chunkSize + 1) * 3);
+      const normals = new Float32Array(positions.length);
+      const indices = [];
+      for (let j = 0; j <= chunkSize; j++) {
+        for (let i = 0; i <= chunkSize; i++) {
+          const src = (cz * chunkSize + j) * (segs + 1) + cx * chunkSize + i;
+          const dst = (j * (chunkSize + 1) + i) * 3;
+          for (let k = 0; k < 3; k++) {
+            positions[dst + k] = terrainSource.position.array[src * 3 + k];
+            normals[dst + k] = terrainSource.normal.array[src * 3 + k];
+          }
+          if (i < chunkSize && j < chunkSize) {
+            const a0 = j * (chunkSize + 1) + i;
+            const b0 = a0 + chunkSize + 1;
+            indices.push(a0, b0, a0 + 1, b0, b0 + 1, a0 + 1);
+          }
+        }
+      }
+      const chunk = new THREE.BufferGeometry();
+      chunk.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      chunk.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+      chunk.setIndex(indices);
+      chunk.computeBoundingSphere();
+      chunk.computeBoundingBox();
+      const cm = new THREE.Mesh(chunk, mat);
+      cm.receiveShadow = true;
+      seabedMesh.add(cm);
+    }
+  }
+
   const propGroup = new THREE.Group();
+  const culledProps = [];
+  const upAxis = new THREE.Vector3(0, 1, 0);
   scene.add(propGroup);
 
   const mantaActors = [
@@ -223,7 +263,7 @@ export function createSeabed(scene) {
         }
       }));
       const [coralBrain, coralBranch, coralFan, rock, rockSmall, ray0, ray1, ray2] = loaded;
-      const propMat = decorate(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      const propMat = decorate(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.FrontSide }));
 
       const propGeoms = [coralBrain, coralBranch, coralFan, rock, rockSmall];
       const rng = mulberry32(4207);
@@ -265,6 +305,16 @@ export function createSeabed(scene) {
           inst.setMatrixAt(idx, dummy.matrix);
         });
         inst.instanceMatrix.needsUpdate = true;
+        const g = propGeoms[gi];
+        g.computeBoundingSphere();
+        const spheres = list.map((it) => {
+          const center = g.boundingSphere.center.clone()
+            .applyAxisAngle(upAxis, it.rotY).multiplyScalar(it.s);
+          center.x += it.x; center.y += it.y; center.z += it.z;
+          return new THREE.Sphere(center, g.boundingSphere.radius * it.s + 1.0);
+        });
+        culledProps.push({ inst, original: inst.instanceMatrix.array.slice(), spheres, visible: new Uint8Array(list.length).fill(2) });
+        inst.frustumCulled = false;
         propGroup.add(inst);
       });
 
@@ -286,8 +336,37 @@ export function createSeabed(scene) {
     }
   })();
 
+  const frustum = new THREE.Frustum();
+  const projection = new THREE.Matrix4();
+
   return {
     mesh: seabedMesh,
+    cull(camera) {
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projection);
+      for (const p of culledProps) {
+        let changed = false;
+        for (let i = 0; i < p.spheres.length; i++) {
+          const visible = frustum.intersectsSphere(p.spheres[i]) ? 1 : 0;
+          if (p.visible[i] !== visible) {
+            p.visible[i] = visible;
+            changed = true;
+          }
+        }
+        if (!changed) continue;
+        let n = 0;
+        const out = p.inst.instanceMatrix.array;
+        for (let i = 0; i < p.spheres.length; i++) {
+          if (!p.visible[i]) continue;
+          for (let k = 0; k < 16; k++) out[n * 16 + k] = p.original[i * 16 + k];
+          n++;
+        }
+        p.inst.count = n;
+        p.inst.instanceMatrix.clearUpdateRanges();
+        p.inst.instanceMatrix.addUpdateRange(0, n * 16);
+        p.inst.instanceMatrix.needsUpdate = true;
+      }
+    },
     uniforms,
     voxReadyPromise,
     get loadedAssets() { return loadedAssets; },

@@ -203,6 +203,14 @@ function createLanternWaterGlow(scene, radius = 9.0) {
  * Historical curved pixel-dithered V-wake:
  * Starts narrow & bright white right at the stern, progressively widens, fades and breaks up with Bayer dithering.
  */
+const heaveInverse = new THREE.Quaternion();
+export const cameraWaveVisual = {
+  distance: 110,
+  targetX: 0,
+  targetZ: 0,
+  distanceScale: Math.tan(35 * Math.PI / 360) / Math.tan(20 * Math.PI / 360),
+};
+
 function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
   const across = 2;
   const vertsPerArm = maxPoints * across;
@@ -230,9 +238,18 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
   const sides = new Float32Array(totalVerts);
   for (let k = 0; k < totalVerts; k++) sides[k] = k < vertsPerArm ? -1 : 1;
   geom.setAttribute("aSide", new THREE.BufferAttribute(sides, 1));
+  const offsets = new Float32Array(totalVerts * 2);
+  geom.setAttribute("aOffset", new THREE.BufferAttribute(offsets, 2));
+  const tangents = new Float32Array(totalVerts * 2);
+  geom.setAttribute("aTangent", new THREE.BufferAttribute(tangents, 2));
   geom.setIndex(indices);
 
-  const uniforms = { uTime: { value: 0 }, uAmbientDark: { value: 0 } };
+  const uniforms = {
+    uTime: { value: 0 },
+    uAmbientDark: { value: 0 },
+    uResolution: { value: new THREE.Vector2(320, 240) },
+    uShipLengths: { value: 3.7 }
+  };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -242,6 +259,10 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
       attribute vec2 aUv;
       attribute float aAlpha;
       attribute float aSide;
+      attribute vec2 aOffset;
+      attribute vec2 aTangent;
+      uniform vec2 uResolution;
+      uniform float uShipLengths;
       varying float vSide;
       varying vec2 vWorld;
       varying vec2 vUv;
@@ -251,11 +272,26 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
         vWorld = position.xz;
         vUv = aUv;
         vAlpha = aAlpha;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        float along = aUv.y * uShipLengths;
+        float t = clamp((along - 0.5) / max(0.001, uShipLengths - 0.5), 0.0, 1.0);
+        float widthPx = mix(2.0, 7.0, t);
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 next = projectionMatrix * modelViewMatrix * vec4(position + vec3(aOffset.x, 0.0, aOffset.y) * 0.1, 1.0);
+        vec2 dir = (next.xy / next.w - clip.xy / clip.w) * uResolution;
+        dir = length(dir) > 0.000001 ? normalize(dir) : vec2(1.0, 0.0);
+        vec4 tangentClip = projectionMatrix * modelViewMatrix * vec4(position + vec3(aTangent.x, 0.0, aTangent.y) * 0.1, 1.0);
+        vec2 tangent = (tangentClip.xy / tangentClip.w - clip.xy / clip.w) * uResolution;
+        if (length(tangent) > 0.000001) {
+          vec2 perpendicular = normalize(vec2(-tangent.y, tangent.x));
+          dir = dot(perpendicular, dir) < 0.0 ? -perpendicular : perpendicular;
+        }
+        clip.xy += dir * (aUv.x * 2.0 - 1.0) * widthPx / uResolution * clip.w;
+        gl_Position = clip;
       }
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uShipLengths;
       uniform float uAmbientDark;
       varying float vSide;
       varying vec2 vWorld;
@@ -293,33 +329,38 @@ function createDynamicWake(scene, initialScale = 1.0, maxPoints = 44) {
 void main() {
         if (vAlpha < 0.005) discard;
         float u = vUv.y;
-        float crossDist = abs(vUv.x * 2.0 - 1.0);
-        float later = clamp((u - 0.333333) / 0.666667, 0.0, 1.0);
-        float n = vnoise(vec2(vUv.x * 2.4 + 3.1, u * 32.0));
-        float n2 = hash21(floor(vec2(vUv.x * 5.0, u * 65.0)));
-        float light = 1.0 - uAmbientDark * 0.22;
-        if (u >= 0.999) discard;
-        if (u <= 0.333333) {
-          gl_FragColor = vec4(vec3(1.0) * light, min(1.0, vAlpha));
-          return;
-        }
-        vec2 anchor = vWorld + vec2(vSide * 7.31, vSide * 3.17);
-        float clusters = vnoise(anchor * 0.72) * 0.72 + vnoise(anchor * 2.0 + 4.7) * 0.28;
+        float along = u * uShipLengths;
+        if (u >= 0.98 || along > 4.0) discard;
+        float t = clamp((along - 0.5) / max(0.001, uShipLengths * 0.98 - 0.5), 0.0, 1.0);
+        float alpha = 0.9 * (1.0 - t) * min(1.0, vAlpha);
         float dither = bayer4(gl_FragCoord.xy);
-        float segments = 0.5 + 0.5 * sin(dot(anchor, vec2(0.91, 0.73)) * 1.45 + n * 3.0);
-        float gaps = smoothstep(0.0, 0.28, later) * (1.0 - smoothstep(0.25, 0.55, segments));
-        float breakup = clusters - (0.32 + 0.34 * later) - gaps * 0.34
-                      - crossDist * crossDist * (0.08 + 0.20 * later);
-        if (breakup + (dither - 0.5) * 0.16 < 0.0) discard;
-        float remaining = pow(1.0 - later, 1.15) * min(1.0, vAlpha);
-        if (dither > remaining * 1.7) discard;
-        vec3 col = mix(vec3(1.0), vec3(0.80, 0.96, 0.98), later) * light;
-        gl_FragColor = vec4(col, (0.30 + 0.70 * remaining) * min(1.0, vAlpha));
+        if (u > 0.5) {
+          float mid = (u - 0.5) / 0.5;
+          // Separate foam clusters begin at the middle and shrink into dots.
+          float phase = along * 3.4 + vSide * 0.31;
+          float cell = floor(phase);
+          float f = fract(phase);
+          float jitter = hash21(vec2(cell, vSide + 4.0));
+          float dash = abs(f - (0.46 + 0.08 * jitter));
+          float halfDash = mix(0.34, 0.13, mid);
+          float crossDist = abs(vUv.x * 2.0 - 1.0);
+          float shape = 1.0 - (dash / halfDash) * (dash / halfDash);
+          if (shape < crossDist * crossDist * mix(0.15, 0.85, mid)) discard;
+          if (mid > 0.72 && dither > mix(1.0, 0.35, (mid - 0.72) / 0.28)) discard;
+        }
+        if (alpha < 0.008) discard;
+        vec3 col = vec3(1.0) * (1.0 - uAmbientDark * 0.22);
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });
 
   const mesh = new THREE.Mesh(geom, mat);
+  mesh.onBeforeRender = (renderer) => {
+    const target = renderer.getRenderTarget();
+    if (target) uniforms.uResolution.value.set(target.width, target.height);
+    else renderer.getDrawingBufferSize(uniforms.uResolution.value);
+  };
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
   scene.add(mesh);
@@ -440,6 +481,7 @@ void main() {
       const maxLen = shipLength * 3.7;
       const length = Math.min(available, maxLen);
       renderedLength = length;
+      uniforms.uShipLengths.value = Math.max(0.001, length / shipLength);
 
       let seg = 0;
       let segStart = 0;
@@ -458,6 +500,7 @@ void main() {
         s.z = a.z + (b.z - a.z) * f;
         const delta = Math.atan2(Math.sin(b.h - a.h), Math.cos(b.h - a.h));
         const h = a.h + delta * f;
+        s.h = h;
         s.rx = Math.cos(h);
         s.rz = -Math.sin(h);
         s.left ??= [0, 0];
@@ -475,10 +518,23 @@ void main() {
           const p = samples[i];
           const u = i / (maxPoints - 1);
           const later = Math.max(0, (u - 1 / 3) / (2 / 3));
-          const expansion = widthScale * (1.3 * Math.min(1, u * 3) + 3.2 * u);
-          const halfRibbon = widthScale * (u <= 1 / 3
-            ? 0.36 + 0.29 * u * 3
-            : 0.65 + 1.15 * later);
+          // Each arm opens 17.5 degrees outward from the historical sailing path.
+          let expansion = length * u * Math.tan(17.5 * Math.PI / 180.0);
+          // During tight turns, keep the inner arm from folding over itself.
+          const i0 = Math.max(0, i - 3), i1 = Math.min(maxPoints - 1, i + 3);
+          const s0 = samples[i0], s1 = samples[i1];
+          const dh = Math.atan2(Math.sin(s1.h - s0.h), Math.cos(s1.h - s0.h));
+          const span = Math.max(0.001, length * (i1 - i0) / (maxPoints - 1));
+          const inwardCurve = sign * dh / span;
+          if (inwardCurve > 0.0001) {
+            const availableRadius = Math.max(0, 0.62 / inwardCurve - 0.85 * widthScale);
+            // Smooth minimum leaves gentle turns and straight sailing unchanged.
+            const k = Math.max(0.2, shipLength * 0.12);
+            const diff = availableRadius - expansion;
+            expansion = Math.min(expansion, availableRadius) -
+              Math.max(0, k - Math.abs(diff)) ** 2 / (4 * k);
+            expansion = Math.max(0, expansion);
+          }
           const edge = arm === 0 ? p.left : p.right;
           const cx = edge[0] + p.rx * sign * expansion;
           const cz = edge[1] + p.rz * sign * expansion;
@@ -486,11 +542,15 @@ void main() {
           const lateralSlope = surface.gx * p.rx + surface.gz * p.rz;
           for (let side = 0; side < across; side++) {
             const v = side / (across - 1);
-            const lateral = (v * 2 - 1) * halfRibbon;
             const k = base + i * across + side;
-            positions[k * 3] = cx + p.rx * lateral;
-            positions[k * 3 + 1] = surface.y + lateralSlope * lateral + 0.22;
-            positions[k * 3 + 2] = cz + p.rz * lateral;
+            positions[k * 3] = cx;
+            positions[k * 3 + 1] = surface.y + 0.22;
+            positions[k * 3 + 2] = cz;
+            offsets[k * 2] = p.rx;
+            offsets[k * 2 + 1] = p.rz;
+            const spread = Math.tan(17.5 * Math.PI / 180.0) * sign;
+            tangents[k * 2] = -p.rz + p.rx * spread;
+            tangents[k * 2 + 1] = p.rx + p.rz * spread;
             uvs[k * 2] = v;
             uvs[k * 2 + 1] = u;
             alphas[k] = fade;
@@ -498,6 +558,8 @@ void main() {
         }
       }
       geom.attributes.position.needsUpdate = true;
+      geom.attributes.aOffset.needsUpdate = true;
+      geom.attributes.aTangent.needsUpdate = true;
       geom.attributes.aUv.needsUpdate = true;
       geom.attributes.aAlpha.needsUpdate = true;
     },
@@ -709,6 +771,7 @@ export function createVoxelShip(scene, options = {}) {
     crossingT: -1, cooldown: 0, crossings: 0, plunges: 0,
     speedScale: 1, lift: 0,
   };
+  const buoyancyCache = { valid: false };
   let voxLoaded = false;
   let artDimensionsApplied = false;
   let disposed = false;
@@ -862,6 +925,8 @@ export function createVoxelShip(scene, options = {}) {
     get bubbles() { return bubbles; },
     resetVisuals() {
       this.flashTimer = 0;
+      buoyancyCache.valid = false;
+      hullMesh.position.set(0, 0, 0);
       this.sinkTimer = 0;
       if (hullMesh.material.userData.hitFlash) hullMesh.material.userData.hitFlash.value = 0;
       hullMesh.rotation.set(0, 0, 0);
@@ -1064,11 +1129,28 @@ export function createVoxelShip(scene, options = {}) {
       const halfLen = 3.8 * foamScale;
       const halfBeam = 1.5 * foamScale;
 
-      const bow = sampleWaveAtWorld(this.x + fwdX * halfLen, this.z + fwdZ * halfLen, t, 4, ampScale, speedScale);
-      const stern = sampleWaveAtWorld(this.x - fwdX * halfLen, this.z - fwdZ * halfLen, t, 4, ampScale, speedScale);
-      const stbd = sampleWaveAtWorld(this.x + rightX * halfBeam, this.z + rightZ * halfBeam, t, 4, ampScale, speedScale);
-      const port = sampleWaveAtWorld(this.x - rightX * halfBeam, this.z - rightZ * halfBeam, t, 4, ampScale, speedScale);
-      const center = sampleWaveAtWorld(this.x, this.z, t, 4, ampScale, speedScale);
+      const bc = buoyancyCache;
+      const distant = team !== "player" &&
+        Math.hypot(this.x - cameraWaveVisual.targetX, this.z - cameraWaveVisual.targetZ) > 100;
+      const sameWeather = bc.amp === ampScale && bc.speed === speedScale;
+      const movement = Math.hypot(this.x - bc.x, this.z - bc.z);
+      const elapsed = t - bc.t;
+      const exact = bc.valid && sameWeather && elapsed === 0 && movement === 0 && bc.heading === this.heading;
+      const reuseDistant = bc.valid && sameWeather && distant && attitude.initialized &&
+        elapsed >= 0 && elapsed < 1 / 20 && movement < 2 && Math.abs(this.heading - bc.heading) < 0.15;
+      if (!exact && !reuseDistant) {
+        const iterations = distant ? 2 : 4;
+        bc.samples = [
+          sampleWaveAtWorld(this.x + fwdX * halfLen, this.z + fwdZ * halfLen, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x - fwdX * halfLen, this.z - fwdZ * halfLen, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x + rightX * halfBeam, this.z + rightZ * halfBeam, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x - rightX * halfBeam, this.z - rightZ * halfBeam, t, iterations, ampScale, speedScale),
+          sampleWaveAtWorld(this.x, this.z, t, iterations, ampScale, speedScale),
+        ];
+        bc.valid = true; bc.t = t; bc.x = this.x; bc.z = this.z;
+        bc.heading = this.heading; bc.amp = ampScale; bc.speed = speedScale;
+      }
+      const [bow, stern, stbd, port, center] = bc.samples;
 
       const avgY = (bow.y + stern.y + stbd.y + port.y + center.y * 2.0) / 6.0;
       const slopeFwd = (bow.y - stern.y) / (halfLen * 2.0);
@@ -1223,7 +1305,24 @@ export function createVoxelShip(scene, options = {}) {
 
       const lift = THREE.MathUtils.smoothstep(avgY, -1.0, 3.2 * ampScale);
       attitude.lift = lift;
-      hullMesh.scale.setScalar(this.sinking ? 1 : 1 + 0.03 * lift);
+      // Preserve the stronger on-screen heave of the previous 35-degree camera
+      // without changing the physical wave height or the ship's origin.
+      const visual = cameraWaveVisual;
+      let compensation = 1;
+      hullMesh.position.set(0, 0, 0);
+      if (!this.sinking) {
+        const distance = Math.max(20, visual.distance);
+        const previous = distance / visual.distanceScale;
+        const sy = Math.sin(65 * deg);
+        const oldFactor = previous / Math.max(previous * 0.4, previous - avgY * sy);
+        const newFactor = distance / Math.max(distance * 0.4, distance - avgY * sy);
+        compensation = THREE.MathUtils.clamp(Math.pow(oldFactor / newFactor, 1.36), 0.75, 1.32);
+        // Apply extra heave only to the rendered hull; the pivot group stays on the wave.
+        heaveInverse.copy(group.quaternion).invert();
+        hullMesh.position.set(0, avgY * 0.10, 0).applyQuaternion(heaveInverse);
+      }
+      hullMesh.scale.setScalar(this.sinking ? 1 : (1 + 0.03 * lift) * compensation);
+      hullMesh.rotation.set(this.sinking ? 0 : pitch * 0.12, 0, this.sinking ? 0 : roll * 0.15);
       if (hullMesh.material.userData.mastSway) {
         hullMesh.material.userData.mastSway.value = roll * 0.30;
       }

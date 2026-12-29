@@ -73,7 +73,10 @@ export function createPixelPipeline(renderer, initialScale = 3) {
     uniforms.uQuantize.value = levels;
   }
 
+  const beforeRender = [];
   function render(scene, camera) {
+    camera.updateMatrixWorld();
+    for (const fn of beforeRender) fn(camera);
     renderer.setRenderTarget(rt);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
@@ -82,6 +85,7 @@ export function createPixelPipeline(renderer, initialScale = 3) {
 
   return {
     rt,
+    beforeRender,
     resize,
     setPixelScale,
     setQuantize,

@@ -13,8 +13,9 @@ const FACES = [
 /**
  * Fast face-culled vertex-colored BufferGeometry builder from integer voxel array [{x, y, z, color}].
  */
-export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) {
+export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0], merge = false) {
   if (!voxels.length) return new THREE.BufferGeometry();
+  if (merge) return buildMergedVoxelGeometry(voxels, voxelSize, pivot, merge === "uniform");
 
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -78,6 +79,96 @@ export function buildVoxelGeometry(voxels, voxelSize = 0.25, pivot = [0, 0, 0]) 
   geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geom.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geom.setIndex(indices);
+  geom.computeBoundingBox();
+  return geom;
+}
+
+// Merge coplanar, equally colored exposed voxel faces. The surface is unchanged.
+function buildMergedVoxelGeometry(voxels, voxelSize, pivot, ignoreColors = false) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const v of voxels) {
+    const c = [v.x, v.y, v.z];
+    for (let k = 0; k < 3; k++) {
+      if (c[k] < min[k]) min[k] = c[k];
+      if (c[k] > max[k]) max[k] = c[k];
+    }
+  }
+  const dims = max.map((v, k) => v - min[k] + 1);
+  const volume = dims[0] * dims[1] * dims[2];
+  const colors = new Int32Array(volume).fill(-1);
+  const index = (x, y, z) => x + y * dims[0] + z * dims[0] * dims[1];
+  for (const v of voxels) colors[index(v.x - min[0], v.y - min[1], v.z - min[2])] = v.color;
+
+  const positions = [], normals = [], outColors = [], indices = [];
+  const rgb = new Map();
+  const tmp = new THREE.Color();
+  let count = 0;
+  for (const f of FACES) {
+    const axis = f.dir[0] !== 0 ? 0 : f.dir[1] !== 0 ? 1 : 2;
+    const u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const mask = new Int32Array(dims[u] * dims[v]);
+    for (let plane = 0; plane < dims[axis]; plane++) {
+      for (let j = 0; j < dims[v]; j++) {
+        for (let i = 0; i < dims[u]; i++) {
+          const c = [0, 0, 0];
+          c[axis] = plane; c[u] = i; c[v] = j;
+          const col = colors[index(c[0], c[1], c[2])];
+          let value = -1;
+          if (col !== -1) {
+            const n = plane + f.dir[axis];
+            if (n < 0 || n >= dims[axis]) value = ignoreColors ? 0xffffff : col;
+            else {
+              c[axis] = n;
+              if (colors[index(c[0], c[1], c[2])] === -1) value = ignoreColors ? 0xffffff : col;
+            }
+          }
+          mask[i + j * dims[u]] = value;
+        }
+      }
+      for (let j = 0; j < dims[v]; j++) {
+        for (let i = 0; i < dims[u];) {
+          const col = mask[i + j * dims[u]];
+          if (col === -1) { i++; continue; }
+          let width = 1;
+          while (i + width < dims[u] && mask[i + width + j * dims[u]] === col) width++;
+          let height = 1;
+          outer: while (j + height < dims[v]) {
+            for (let k = 0; k < width; k++) {
+              if (mask[i + k + (j + height) * dims[u]] !== col) break outer;
+            }
+            height++;
+          }
+          for (let y = 0; y < height; y++)
+            for (let x = 0; x < width; x++) mask[i + x + (j + y) * dims[u]] = -1;
+
+          let color = rgb.get(col);
+          if (!color) {
+            tmp.setHex(col, THREE.NoColorSpace);
+            color = [tmp.r, tmp.g, tmp.b];
+            rgb.set(col, color);
+          }
+          const base = [0, 0, 0];
+          base[axis] = plane; base[u] = i; base[v] = j;
+          const sizes = [1, 1, 1];
+          sizes[u] = width; sizes[v] = height;
+          for (const c of f.corners) {
+            for (let k = 0; k < 3; k++)
+              positions.push((min[k] + base[k] + c[k] * sizes[k] - pivot[k]) * voxelSize);
+            normals.push(f.normal[0], f.normal[1], f.normal[2]);
+            outColors.push(color[0], color[1], color[2]);
+          }
+          indices.push(count, count + 1, count + 2, count, count + 2, count + 3);
+          count += 4;
+          i += width;
+        }
+      }
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geom.setAttribute("color", new THREE.Float32BufferAttribute(outColors, 3));
   geom.setIndex(indices);
   geom.computeBoundingBox();
   return geom;
@@ -241,7 +332,8 @@ export async function loadVoxGeometry(url, options = {}) {
     pivot = o ? [o[0], o[2], o[1]] : [sx * 0.5, yPivotOffset, sy * 0.5];
   }
 
-  let geom = buildVoxelGeometry(voxels, voxelSize, pivot);
+  const isParticle = cleanUrl(url).includes("vox/particles/");
+  let geom = buildVoxelGeometry(voxels, voxelSize, pivot, isParticle ? "uniform" : true);
   if (axisMode === "ship" && entry?.sail_parts?.length && !options.skipAttachments) {
     const parts = [geom];
     for (const part of entry.sail_parts) {

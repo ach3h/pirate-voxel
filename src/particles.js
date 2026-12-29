@@ -33,7 +33,7 @@ function fallbackGeometry(size) {
 
 export function createInstancedParticles(scene) {
   const mobile = window.matchMedia("(pointer: coarse)").matches;
-  const MAX = mobile ? 900 : 1800;
+  const MAX = mobile ? 220 : 480;
   const particles = [];
   const batches = {};
   const dummy = new THREE.Object3D();
